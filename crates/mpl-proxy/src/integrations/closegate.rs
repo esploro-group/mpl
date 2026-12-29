@@ -537,7 +537,7 @@ impl ClosegateGate {
 /// Gate a request if a gate is configured, and log the decision to the QoM event log.
 ///
 /// `Ok(outcome)` means forward (the outcome is empty when nothing was gated);
-/// `Err((outcome, response))` means return that response and do not forward;
+/// `Err(boxed (outcome, response))` means return that response and do not forward;
 /// the outcome carries the blocking decision for the proof record.
 pub async fn apply(
     gate: Option<&ClosegateGate>,
@@ -545,7 +545,7 @@ pub async fn apply(
     stype: &str,
     headers: &HeaderMap,
     payload: &Value,
-) -> Result<super::GateOutcome, (super::GateOutcome, Response<Body>)> {
+) -> Result<super::GateOutcome, Box<(super::GateOutcome, Response<Body>)>> {
     let Some(gate) = gate else {
         return Ok(super::GateOutcome::default());
     };
@@ -571,7 +571,7 @@ pub async fn apply(
         closegate: Some(decision),
     };
     match blocked {
-        Some(response) => Err((outcome, response)),
+        Some(response) => Err(Box::new((outcome, response))),
         None => Ok(outcome),
     }
 }

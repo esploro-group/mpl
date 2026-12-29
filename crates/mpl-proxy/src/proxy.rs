@@ -876,7 +876,8 @@ impl ProxyState {
         .await
         {
             Ok(outcome) => outcome,
-            Err((outcome, blocked)) => {
+            Err(blocked) => {
+                let (outcome, blocked) = *blocked;
                 // A call the gate blocked still gets its proof record.
                 if let Some(resp) = self.persist_proof_record(
                     &payload,
