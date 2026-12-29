@@ -40,6 +40,9 @@ pub struct QomEvent {
     /// Request payload hash (for determinism tracking)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload_hash: Option<String>,
+    /// Gate decisions taken before the call was forwarded (closegate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<crate::integrations::GateOutcome>,
 }
 
 /// Individual QoM metric scores
@@ -299,6 +302,7 @@ impl QomRecorder {
             scores,
             failure_reason,
             payload_hash,
+            gate: None,
         }
     }
 

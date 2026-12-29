@@ -78,6 +78,7 @@ pub async fn run(
         },
         routing: vec![],
         limits: Default::default(),
+        closegate: None,
     };
 
     // Create proxy state with traffic recording

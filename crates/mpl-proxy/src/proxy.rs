@@ -131,6 +131,9 @@ pub struct ProxyState {
 
     /// Counter for generating callback IDs
     toc_counter: std::sync::atomic::AtomicU64,
+
+    /// closegate tool-call gate, when configured
+    pub closegate: Option<Arc<crate::integrations::closegate::ClosegateGate>>,
 }
 
 impl ProxyState {
@@ -151,6 +154,14 @@ impl ProxyState {
             .timeout(config.transport.request_timeout())
             .pool_idle_timeout(config.transport.idle_timeout())
             .build()?;
+
+        // closegate tool-call gate: a bad config stops the proxy rather than failing open.
+        let closegate = match &config.closegate {
+            Some(cfg) => Some(Arc::new(
+                crate::integrations::closegate::ClosegateGate::from_config(cfg)?,
+            )),
+            None => None,
+        };
 
         let mut validator = SchemaValidator::new();
         let mut assertions_map: HashMap<String, AssertionSet> = HashMap::new();
@@ -220,6 +231,7 @@ impl ProxyState {
             pending_toc: Arc::new(RwLock::new(HashMap::new())),
             completed_toc: Arc::new(RwLock::new(HashMap::new())),
             toc_counter: std::sync::atomic::AtomicU64::new(0),
+            closegate,
         })
     }
 
@@ -821,6 +833,20 @@ impl ProxyState {
             None
         };
 
+        // closegate tool-call gate: a gated tools/call is forwarded only on "allow".
+        let gate_outcome = match crate::integrations::closegate::apply(
+            self.closegate.as_deref(),
+            &self.qom_recorder,
+            &stype,
+            &headers,
+            &payload,
+        )
+        .await
+        {
+            Ok(outcome) => outcome,
+            Err(blocked) => return Ok(blocked),
+        };
+
         // Build upstream request
         let mut req_builder = self.client.request(method, &uri);
 
@@ -873,6 +899,10 @@ impl ProxyState {
                 HEADER_QOM_RESULT,
                 if result.qom_passed { "pass" } else { "fail" },
             );
+        }
+
+        if !gate_outcome.is_empty() {
+            response = response.extension(gate_outcome);
         }
 
         Ok(response.body(Body::from(body))?)

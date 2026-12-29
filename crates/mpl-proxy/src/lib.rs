@@ -5,6 +5,7 @@
 
 pub mod config;
 pub mod handlers;
+pub mod integrations;
 pub mod metrics;
 pub mod middleware;
 pub mod proxy;

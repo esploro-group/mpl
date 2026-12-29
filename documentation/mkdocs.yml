@@ -132,6 +132,7 @@ nav:
           - MPL with MCP: guides/integration/mpl-with-mcp.md
           - MPL with A2A: guides/integration/mpl-with-a2a.md
           - Existing Infrastructure: guides/integration/existing-infrastructure.md
+          - Gate MCP tool calls with closegate: guides/integration/closegate.md
       - Operations:
           - Monitoring & Metrics: guides/operations/monitoring.md
           - Troubleshooting: guides/operations/troubleshooting.md

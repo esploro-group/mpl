@@ -19,6 +19,9 @@ pub struct ProxyConfig {
     pub routing: Vec<RouteConfig>,
     #[serde(default)]
     pub limits: ResourceLimits,
+    /// closegate tool-call gate; off when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closegate: Option<crate::integrations::closegate::ClosegateConfig>,
 }
 
 impl ProxyConfig {
