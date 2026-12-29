@@ -36,13 +36,13 @@
   ],
   "author": "MPL Team",
   "license": "Apache-2.0",
-  "homepage": "https://docs.skelfresearch.com/mpl",
+  "homepage": "https://docs.esploro.group/mpl",
   "bugs": {
-    "url": "https://github.com/tokenshore/mpl/issues"
+    "url": "https://github.com/esploro-group/mpl/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/tokenshore/mpl.git",
+    "url": "https://github.com/esploro-group/mpl.git",
     "directory": "typescript"
   },
   "devDependencies": {

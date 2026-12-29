@@ -1,13 +1,39 @@
-/* MPL Documentation Custom Styles */
+/* mpl documentation: Esploro brand tokens (ink, gold, paper; serif headings). */
 
 :root {
-  --md-primary-fg-color: #3f51b5;
-  --md-accent-fg-color: #7c4dff;
+  --esp-ink: #14324f;
+  --esp-ink-900: #0d2338;
+  --esp-gold: #b79b52;
+  --esp-gold-600: #9c8340;
+  --esp-paper: #fbfaf7;
+  --md-primary-fg-color: var(--esp-ink);
+  --md-primary-fg-color--light: #1f4a73;
+  --md-primary-fg-color--dark: var(--esp-ink-900);
+  --md-accent-fg-color: var(--esp-gold-600);
+  --md-typeset-a-color: var(--esp-ink);
 }
 
-/* Hero section styling */
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: var(--esp-paper);
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--esp-ink-900);
+  --md-accent-fg-color: var(--esp-gold);
+  --md-typeset-a-color: var(--esp-gold);
+}
+
+/* Serif headings, as on www.esploro.group */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-header__topic {
+  font-family: "EB Garamond", Georgia, "Times New Roman", serif;
+}
+
 .md-typeset h1 {
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--md-primary-fg-color);
 }
 
 /* Card grid improvements */

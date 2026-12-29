@@ -13,11 +13,11 @@ keywords:
   - agents
   - proxy
 
-home: https://github.com/tokenshore/mpl
+home: https://github.com/esploro-group/mpl
 
 sources:
-  - https://github.com/tokenshore/mpl
+  - https://github.com/esploro-group/mpl
 
 maintainers:
   - name: MPL Team
-    url: https://github.com/tokenshore/mpl
+    url: https://github.com/esploro-group/mpl

@@ -1,12 +1,12 @@
-site_name: MPL Documentation
-site_url: https://docs.skelfresearch.com/mpl/
+site_name: mpl documentation
+site_url: https://docs.esploro.group/mpl/
 site_description: "Meaning Protocol Layer - Semantic governance for AI agents in regulated environments"
-site_author: Skelf Research
-repo_url: https://github.com/tokenshore/mpl
-repo_name: tokenshore/mpl
+site_author: Esploro Group
+repo_url: https://github.com/esploro-group/mpl
+repo_name: esploro-group/mpl
 edit_uri: edit/main/documentation/docs/
 
-copyright: Copyright &copy; 2024-2026 Skelf Research
+copyright: Copyright &copy; 2024-2026 Esploro Group
 
 theme:
   name: material
@@ -28,14 +28,14 @@ theme:
     - toc.follow
   palette:
     - scheme: default
-      primary: indigo
-      accent: deep purple
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - scheme: slate
-      primary: indigo
-      accent: deep purple
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -51,7 +51,7 @@ plugins:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/tokenshore/mpl
+      link: https://github.com/esploro-group/mpl
   generator: false
 
 extra_css:

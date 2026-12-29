@@ -10,21 +10,13 @@ Complete command reference for the `mpl` binary. The MPL CLI provides proxy mana
 
 ## Installation
 
-=== "Homebrew"
+mpl is not published to package managers or as release binaries yet. Install the CLI from this repository with Cargo:
 
-    ```bash
-    brew install skelf-research/tap/mpl
-    ```
+```bash
+cargo install --git https://github.com/esploro-group/mpl mplx
+```
 
-=== "Go Install"
-
-    ```bash
-    go install github.com/tokenshore/mpl@latest
-    ```
-
-=== "Binary Download"
-
-    Download the latest release from the [releases page](https://github.com/tokenshore/mpl/releases) and place the binary in your `$PATH`.
+The binary is called `mpl`.
 
 ---
 

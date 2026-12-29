@@ -40,11 +40,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://docs.skelfresearch.com/mpl"
-Documentation = "https://docs.skelfresearch.com/mpl"
-Repository = "https://github.com/tokenshore/mpl"
-Issues = "https://github.com/tokenshore/mpl/issues"
-Changelog = "https://github.com/tokenshore/mpl/blob/main/CHANGELOG.md"
+Homepage = "https://docs.esploro.group/mpl"
+Documentation = "https://docs.esploro.group/mpl"
+Repository = "https://github.com/esploro-group/mpl"
+Issues = "https://github.com/esploro-group/mpl/issues"
+Changelog = "https://github.com/esploro-group/mpl/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Moved to esploro-group.** The repository now lives at
+  github.com/esploro-group/mpl (the tokenshore URLs redirect). Documentation
+  moves to docs.esploro.group/mpl and the website to mpl.esploro.group.
+- **README rewritten finance-first**: a plain-language lead, how mpl fits with
+  closegate, regulus and regulog (#32, #33, #34), honest limits, and install
+  instructions that work today (from source; the SDKs are not on registries yet).
+- **Documentation theme** uses the Esploro palette and serif headings.
+- **CLI reference install section** now gives the Cargo install that works,
+  instead of Homebrew, Go and release-binary routes that do not exist.
+
 ### Fixed
 - **JSON Schema dialect mismatch.** The registry, README and documentation all
   declare JSON Schema 2020-12, but `SchemaValidator` called
