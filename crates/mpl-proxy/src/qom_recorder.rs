@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 use tracing::{debug, warn};
 
+use crate::{audit::AuditLog, config::AuditConfig};
+
 use mpl_core::determinism::{
     DeterminismChecker, DeterminismConfig, DeterminismResult, RequestSignature,
 };
@@ -110,6 +112,8 @@ pub struct QomRecorderConfig {
     pub max_events_memory: usize,
     /// Maximum number of events to keep on disk
     pub max_events_disk: usize,
+    /// Audit log storage and export settings
+    pub audit: AuditConfig,
     /// History aggregation interval
     pub history_interval: Duration,
     /// Whether to enable groundedness checking
@@ -126,6 +130,7 @@ impl Default for QomRecorderConfig {
             data_dir: PathBuf::from(".mpl/qom"),
             max_events_memory: 1000,
             max_events_disk: 10000,
+            audit: AuditConfig::default(),
             history_interval: Duration::minutes(5),
             enable_groundedness: true,
             enable_determinism: true,
@@ -137,6 +142,7 @@ impl Default for QomRecorderConfig {
 /// QoM recorder - tracks events, computes metrics, persists to disk
 pub struct QomRecorder {
     config: QomRecorderConfig,
+    audit: Arc<AuditLog>,
     /// Recent events (in memory)
     events: Arc<RwLock<VecDeque<QomEvent>>>,
     /// Running totals for summary
@@ -184,6 +190,7 @@ impl QomRecorder {
         }
 
         Self {
+            audit: Arc::new(AuditLog::new(config.data_dir.clone(), config.audit.clone())),
             config,
             events: Arc::new(RwLock::new(VecDeque::new())),
             totals: Arc::new(RwLock::new(QomTotals::default())),
@@ -263,24 +270,16 @@ impl QomRecorder {
         }
 
         // Persist to disk (append to events file)
-        self.persist_event(&event).await;
+        self.audit.clone().record(event).await;
     }
 
-    /// Persist an event to disk
-    async fn persist_event(&self, event: &QomEvent) {
-        let events_file = self.config.data_dir.join("qom_events.jsonl");
+    /// Number of failed audit writes since startup.
+    pub fn audit_write_failures(&self) -> u64 {
+        self.audit.write_failures()
+    }
 
-        if let Ok(line) = serde_json::to_string(event) {
-            use tokio::io::AsyncWriteExt;
-            if let Ok(mut file) = tokio::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&events_file)
-                .await
-            {
-                let _ = file.write_all(format!("{}\n", line).as_bytes()).await;
-            }
-        }
+    pub(crate) async fn expire_audit_logs(&self) {
+        self.audit.clone().expire().await;
     }
 
     /// Create a QoM event from validation results
@@ -637,26 +636,13 @@ impl QomRecorder {
 
     /// Load events from disk on startup
     pub async fn load_from_disk(&self) -> anyhow::Result<()> {
-        let events_file = self.config.data_dir.join("qom_events.jsonl");
-
-        if !events_file.exists() {
-            return Ok(());
-        }
-
-        let content = tokio::fs::read_to_string(&events_file).await?;
-        let mut loaded = 0;
-
-        let lines: Vec<&str> = content.lines().collect();
-        let mut events = self.events.write().await;
-
-        for line in lines.iter().rev().take(self.config.max_events_memory) {
-            if let Ok(event) = serde_json::from_str::<QomEvent>(line) {
-                events.push_front(event);
-                loaded += 1;
-            }
-        }
-
-        debug!("Loaded {} QoM events from disk", loaded);
+        let loaded = self
+            .audit
+            .clone()
+            .load(self.config.max_events_memory)
+            .await?;
+        debug!("Loaded {} QoM events from disk", loaded.len());
+        *self.events.write().await = loaded;
         Ok(())
     }
 }

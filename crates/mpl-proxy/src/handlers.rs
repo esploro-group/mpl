@@ -55,6 +55,10 @@ mpl_schema_pass_rate {}
 # TYPE mpl_qom_pass_rate gauge
 mpl_qom_pass_rate {}
 
+# HELP mpl_qom_audit_write_failures_total Failed QoM audit record writes
+# TYPE mpl_qom_audit_write_failures_total counter
+mpl_qom_audit_write_failures_total {}
+
 # HELP mpl_handshakes_total Total AI-ALPN handshakes
 # TYPE mpl_handshakes_total counter
 mpl_handshakes_total {}
@@ -74,6 +78,7 @@ mpl_downgrade_rate {}
             .load(std::sync::atomic::Ordering::Relaxed),
         schema_pass_rate,
         qom_pass_rate,
+        state.qom_recorder.audit_write_failures(),
         metrics
             .handshakes
             .load(std::sync::atomic::Ordering::Relaxed),

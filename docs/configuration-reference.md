@@ -7,10 +7,11 @@ This document provides a complete reference for configuring MPL components and u
 1. [Configuration Overview](#configuration-overview)
 2. [Proxy Configuration](#proxy-configuration)
 3. [Registry Configuration](#registry-configuration)
-4. [QoM Configuration](#qom-configuration)
-5. [File Reference](#file-reference)
-6. [Environment Variables](#environment-variables)
-7. [Complete Examples](#complete-examples)
+4. [QoM audit log retention and export](#qom-audit-log-retention-and-export)
+5. [QoM Configuration](#qom-configuration)
+6. [File Reference](#file-reference)
+7. [Environment Variables](#environment-variables)
+8. [Complete Examples](#complete-examples)
 
 ---
 
@@ -316,6 +317,50 @@ Examples:
 ```
 
 ---
+
+## QoM audit log retention and export
+
+```yaml
+observability:
+  audit:
+    retention_days: 30
+    max_file_mb: 64
+    export: stderr
+```
+
+- `retention_days` defaults to unset (keep files). A positive value removes
+  expired event files based on their last modification time, at startup and
+  hourly while the proxy runs. Zero also disables deletion. With retention
+  enabled, a new event on a new UTC day starts a new segment.
+- `max_file_mb` defaults to 64 MiB. Before an append would cross the limit,
+  the proxy renames the current file to
+  `qom_events-<UTC-rotation-timestamp>-<id>.jsonl`. Zero disables size-based
+  rotation. A single oversized record is written intact to its own segment.
+  Use a separate data directory per running proxy.
+- `export` accepts `off` (default), `stdout`, or `stderr`. A stream receives
+  the same JSONL records as the local log and can be collected by Fluent Bit,
+  Vector or another agent. Streams can also contain application logs. Filter
+  for the audit schema below. Export is live and does not replay old records.
+- Failed writes generate a warning and increment
+  `mpl_qom_audit_write_failures_total` on `/metrics`. The stream and local
+  file are attempted independently.
+
+Each UTF-8 line in `qom_events.jsonl` or an archive is one JSON object:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Event identifier |
+| `timestamp` | Evaluation time in RFC 3339 (UTC) |
+| `stype`, `profile` | Evaluated type and QoM profile |
+| `passed` | Overall evaluation result |
+| `scores` | Nullable numeric values for `sf`, `ic`, `toc`, `g`, `dj`, `oa` |
+| `failure_reason`, `payload_hash` | Optional failure detail and request payload hash |
+| `gate` | Optional routing policy outcome, including a Closegate decision when applicable |
+
+The proxy restores its recent event window from the current file and archives
+on restart. The policy applies to QoM event files. Other proxy data and copies
+held by external collectors have their own retention settings.
+
 
 ## QoM Configuration
 

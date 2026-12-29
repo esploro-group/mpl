@@ -305,6 +305,10 @@ pub struct ObservabilityConfig {
     /// Log level
     #[serde(default)]
     pub log_level: LogLevel,
+
+    /// QoM audit log storage and export
+    #[serde(default)]
+    pub audit: AuditConfig,
 }
 
 impl Default for ObservabilityConfig {
@@ -315,8 +319,37 @@ impl Default for ObservabilityConfig {
             logs: LogOutput::Stdout,
             log_format: LogFormat::Json,
             log_level: LogLevel::Info,
+            audit: AuditConfig::default(),
         }
     }
+}
+
+/// QoM audit log policy. Deletion and stream export are opt-in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditConfig {
+    pub retention_days: Option<u32>,
+    pub max_file_mb: u32,
+    pub export: AuditExport,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            retention_days: None,
+            max_file_mb: 64,
+            export: AuditExport::Off,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditExport {
+    #[default]
+    Off,
+    Stdout,
+    Stderr,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]

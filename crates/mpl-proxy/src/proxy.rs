@@ -202,12 +202,31 @@ impl ProxyState {
         let qom_data_dir = data_path.join("qom");
         let qom_recorder = Arc::new(QomRecorder::new(QomRecorderConfig {
             data_dir: qom_data_dir,
+            audit: config.observability.audit.clone(),
             ..Default::default()
         }));
 
         // Load QoM events from disk
         if let Err(e) = qom_recorder.load_from_disk().await {
             warn!("Failed to load QoM events: {}", e);
+        }
+
+        if config
+            .observability
+            .audit
+            .retention_days
+            .is_some_and(|days| days > 0)
+        {
+            let recorder = Arc::downgrade(&qom_recorder);
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                    let Some(recorder) = recorder.upgrade() else {
+                        break;
+                    };
+                    recorder.expire_audit_logs().await;
+                }
+            });
         }
 
         // Load ontology specs from registry
