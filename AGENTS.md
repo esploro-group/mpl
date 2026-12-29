@@ -57,7 +57,6 @@ Known CI breakage: every workflow references `dtolnay/rust-action`, which does n
 
 ## Picking work
 
-- Look for issues labelled `agent-ready`: https://github.com/tokenshore/mpl/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-ready
-- Project board: https://github.com/orgs/tokenshore/projects/1
+- Look for issues labelled `agent-ready`: https://github.com/esploro-group/mpl/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-ready
 - Comment on the issue to claim it before starting. One issue per PR.
 - Run the relevant format, lint and test commands above before opening a PR, and say in the PR what you ran.

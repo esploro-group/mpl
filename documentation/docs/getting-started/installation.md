@@ -16,7 +16,7 @@ This installs the `mpl` binary which includes the proxy, schema tools, and all C
 ### From Docker
 
 ```bash
-docker pull ghcr.io/tokenshore/mpl-proxy:latest
+docker pull ghcr.io/esploro-group/mpl-proxy:latest
 ```
 
 Run the proxy:
@@ -24,14 +24,14 @@ Run the proxy:
 ```bash
 docker run -p 9443:9443 -p 9100:9100 \
   -v ./registry:/app/registry:ro \
-  ghcr.io/tokenshore/mpl-proxy:latest \
+  ghcr.io/esploro-group/mpl-proxy:latest \
   --upstream http://host.docker.internal:8080
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/tokenshore/mpl.git
+git clone https://github.com/esploro-group/mpl.git
 cd mpl
 cargo build --release
 

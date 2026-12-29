@@ -7,7 +7,7 @@ Deploy the full MPL stack locally with Docker Compose. This includes the proxy, 
 ## Quick Deploy
 
 ```bash
-git clone https://github.com/tokenshore/mpl.git
+git clone https://github.com/esploro-group/mpl.git
 cd mpl
 
 # Start core services (proxy + demo server)
