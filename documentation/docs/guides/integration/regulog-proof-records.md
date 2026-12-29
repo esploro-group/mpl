@@ -83,7 +83,8 @@ methods (`tools/list`, `initialize`, ...) do not produce records.
     "closegate": {"decision": "allow", "decided_by": "closegate", "reason": "READ_ONLY_TOOL",
                   "rule_source": "map#/tools/read_*", "audit_id": 11, "request_id": null,
                   "tool_name": "place_order"},
-    "regulus": null
+    "regulus": {"decision": "allow", "arguments_sha256": "123e9b8e…",
+                "check_audit": {"…": "…"}, "redactions": {"EMAIL_ADDRESS": 1}}
   },
   "rule_pack_digests": {"mpl.contracts": "4be0…"},
   "record_sha256": "3573512f…"
@@ -113,8 +114,18 @@ methods (`tools/list`, `initialize`, ...) do not produce records.
   closegate's audit log), `request_id` (for approvals) and `tool_name`. Calls the
   gate blocks get a record too, with `forwarded: false`. It is null when the call
   was not gated.
-- **`regulus`, `redacted_arguments`** are slots for the policy check and
-  argument redaction. They stay null until that integration fills them.
+- **`regulus`** is the [regulus](regulus.md) decision when regulus is
+  configured: the `tool` check's `decision`, control, code, clause and audit
+  reference, `arguments_sha256` and the redaction counts. Calls regulus refuses
+  get a record too, with `forwarded: false`.
+- **`redacted_arguments`** is the regulus-redacted copy of the arguments, when
+  regulus redacted the call. Raw arguments are never written; with regulus on,
+  validation errors in `contract.errors` are the redacted copies too (or masked
+  when the call was refused before redaction, where `redacted_arguments` is
+  null).
+- **Both chains point at each other.** With regulus on, the record's
+  `record_sha256` is added to the regulus `tool_execution` audit event, and
+  both carry the same `arguments_sha256` (one shared implementation).
 - **`rule_pack_digests["mpl.contracts"]`** is a digest of the contract set in force:
   the SHA-256 of the canonical JSON of every file under `registry/stypes` (by path),
   plus the mode, required profile and enforcement switches.

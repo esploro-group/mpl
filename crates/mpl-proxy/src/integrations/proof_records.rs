@@ -8,7 +8,11 @@
 //! `inputs.actor` comes from the shared actor source ([`super::actor`]), the
 //! same one the closegate gate sends as `X-Actor-Id`. `verdict.closegate` holds
 //! the gate's decision ([`super::GateOutcome`]) for gated calls, forwarded or
-//! blocked.
+//! blocked. `verdict.regulus` holds regulus's decision (kill switch, policy,
+//! redaction counts); with regulus on, `inputs.redacted_arguments` holds the
+//! redacted copy of the arguments, and the raw arguments are only hashed.
+//! The record's `record_sha256` goes on the regulus `tool_execution` audit
+//! event, so the two chains point at each other.
 //!
 //! Fails closed: if the directory cannot be created the proxy does not start, and
 //! if a record cannot be written the client gets an `E-PROOF-RECORD` error instead
@@ -22,13 +26,14 @@ use axum::http::{HeaderMap, Response, StatusCode};
 use serde_json::{json, Value};
 use tracing::{debug, error};
 
-use mpl_core::envelope::MplEnvelope;
 use mpl_core::proof_record::{
     canonical_json_value, evaluated_at_now, interaction_record, new_proof_id, sha256_hex,
-    write_proof, ContractResult, InteractionInputs, InteractionVerdict, PROOF_ID_PREFIX,
+    write_proof, CanonValue, ContractResult, InteractionInputs, InteractionVerdict,
+    PROOF_ID_PREFIX, RECORD_HASH_FIELD,
 };
 
-use super::closegate::ClosegateDecision;
+use super::closegate::{message_of, ClosegateDecision};
+use super::regulus::MASK;
 use super::GateOutcome;
 use crate::config::{ProxyConfig, ProxyMode};
 use crate::proxy::{ProxyState, ValidationResult};
@@ -48,6 +53,34 @@ pub struct ProofRecorder {
 pub struct UpstreamOutcome<'a> {
     pub status: u16,
     pub body: &'a [u8],
+}
+
+/// One call, as the proxy hands it to [`ProofRecorder::record_tool_call`].
+pub struct CallRecord<'a> {
+    /// The request body as received. Its arguments are only hashed.
+    pub payload: &'a Value,
+    /// The regulus-redacted copy of the body, written as `redacted_arguments`.
+    pub redacted_payload: Option<&'a Value>,
+    pub validation: Option<&'a ValidationResult>,
+    /// Validation errors to write instead of the raw ones (redacted by regulus).
+    pub errors: Option<Vec<String>>,
+    pub gate: Option<&'a GateOutcome>,
+    /// What came back from upstream; `None` when the call was not forwarded.
+    pub upstream: Option<UpstreamOutcome<'a>>,
+}
+
+impl<'a> CallRecord<'a> {
+    /// A call with only its body: not validated, not gated, not forwarded.
+    pub fn new(payload: &'a Value) -> Self {
+        Self {
+            payload,
+            redacted_payload: None,
+            validation: None,
+            errors: None,
+            gate: None,
+            upstream: None,
+        }
+    }
 }
 
 impl ProofRecorder {
@@ -80,19 +113,24 @@ impl ProofRecorder {
         &self.contracts_digest
     }
 
-    /// Write a record if `rpc` is an MCP `tools/call`. Returns the file written.
+    /// Write a record if the call is an MCP `tools/call`. Returns the file
+    /// written and its `record_sha256`.
     pub fn record_tool_call(
         &self,
-        rpc: &Value,
+        call: CallRecord<'_>,
         actor: Option<String>,
-        validation: Option<&ValidationResult>,
-        gate: Option<&GateOutcome>,
-        upstream: Option<UpstreamOutcome<'_>>,
-    ) -> anyhow::Result<Option<PathBuf>> {
+    ) -> anyhow::Result<Option<(PathBuf, String)>> {
+        let rpc = message_of(call.payload);
         if rpc.get("method").and_then(Value::as_str) != Some("tools/call") {
             return Ok(None);
         }
         let params = rpc.get("params").cloned().unwrap_or(Value::Null);
+        let redacted_arguments = call.redacted_payload.map(|p| {
+            message_of(p)
+                .pointer("/params/arguments")
+                .cloned()
+                .unwrap_or(Value::Null)
+        });
         let inputs = InteractionInputs {
             protocol: "mcp".into(),
             method: "tools/call".into(),
@@ -104,10 +142,14 @@ impl ProofRecorder {
             server: self.server.clone(),
             actor,
             request_id: rpc.get("id").cloned(),
+            // Only hashed (arguments_sha256, arguments_semantic_hash), never written.
             arguments: params.get("arguments").cloned().unwrap_or(json!({})),
-            // Filled by the regulus redaction step once it lands.
-            redacted_arguments: None,
+            redacted_arguments,
         };
+        let validation = call.validation;
+        let errors = call
+            .errors
+            .unwrap_or_else(|| validation.map(|v| v.errors.clone()).unwrap_or_default());
         let contract = match validation {
             Some(v) => ContractResult {
                 checked: true,
@@ -116,7 +158,7 @@ impl ProofRecorder {
                 schema_valid: v.schema_valid,
                 qom_passed: v.qom_passed,
                 profile: v.profile_used.clone(),
-                errors: v.errors.clone(),
+                errors,
             },
             None => ContractResult {
                 valid: true,
@@ -132,6 +174,8 @@ impl ProofRecorder {
                 qom_scores.push(("ic".to_string(), ic));
             }
         }
+        let upstream = call.upstream;
+        let gate = call.gate;
         let verdict = InteractionVerdict {
             contract,
             qom_scores,
@@ -141,8 +185,10 @@ impl ProofRecorder {
             closegate: gate
                 .and_then(|g| g.closegate.as_ref())
                 .map(closegate_verdict),
-            // Filled by the regulus integration once it lands.
-            regulus: None,
+            regulus: gate
+                .and_then(|g| g.regulus.as_ref())
+                .map(serde_json::to_value)
+                .transpose()?,
         };
         let mut record = interaction_record(
             &new_proof_id(PROOF_ID_PREFIX),
@@ -152,8 +198,13 @@ impl ProofRecorder {
             &self.contracts_digest,
         )?;
         let path = write_proof(&mut record, &self.dir)?;
+        let hash = record
+            .get(RECORD_HASH_FIELD)
+            .and_then(CanonValue::as_str)
+            .unwrap_or_default()
+            .to_string();
         debug!("Wrote proof record {}", path.display());
-        Ok(Some(path))
+        Ok(Some((path, hash)))
     }
 }
 
@@ -225,39 +276,40 @@ fn hash_tree(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> any
 }
 
 impl ProxyState {
-    /// Write the proof record for this call if records are configured. On failure
+    /// Write the proof record for this call if records are configured, and
+    /// return its `record_sha256` (for the regulus audit event). On failure
     /// returns the error response to send instead (fail closed).
+    ///
+    /// With regulus configured, validation errors are written only redacted:
+    /// callers pass the redacted copies in `call.errors`, and any call without
+    /// them gets each error masked.
     pub(crate) fn persist_proof_record(
         &self,
-        payload: &Value,
-        envelope: Option<&MplEnvelope>,
         headers: &HeaderMap,
-        validation: Option<&ValidationResult>,
-        gate: Option<&GateOutcome>,
-        upstream: Option<UpstreamOutcome<'_>>,
-    ) -> Option<Response<Body>> {
-        let recorder = self.proof_recorder.as_ref()?;
-        // The JSON-RPC message is the body, or the payload of an MPL envelope.
-        let rpc = match envelope {
-            Some(env) if payload.get("method").is_none() => &env.payload,
-            _ => payload,
+        mut call: CallRecord<'_>,
+    ) -> Result<Option<String>, Response<Body>> {
+        let Some(recorder) = self.proof_recorder.as_ref() else {
+            return Ok(None);
         };
+        if self.regulus.is_some() && call.errors.is_none() {
+            call.errors = call
+                .validation
+                .map(|v| v.errors.iter().map(|_| MASK.to_string()).collect());
+        }
         let actor = self.actor.resolve(headers);
-        match recorder.record_tool_call(rpc, actor, validation, gate, upstream) {
-            Ok(_) => None,
+        match recorder.record_tool_call(call, actor) {
+            Ok(written) => Ok(written.map(|(_, hash)| hash)),
             Err(e) => {
                 error!("Failed to write proof record: {e}");
                 let body = json!({
                     "error": E_PROOF_RECORD,
                     "message": "The proxy is configured to keep a proof record of every tool call and could not write this one",
                 });
-                Some(
-                    Response::builder()
-                        .status(StatusCode::INTERNAL_SERVER_ERROR)
-                        .header("content-type", "application/json")
-                        .body(Body::from(body.to_string()))
-                        .expect("static response"),
-                )
+                Err(Response::builder()
+                    .status(StatusCode::INTERNAL_SERVER_ERROR)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("static response"))
             }
         }
     }

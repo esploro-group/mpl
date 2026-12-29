@@ -566,6 +566,18 @@ pub fn canonical_sha256(value: &CanonValue) -> String {
     sha256_hex(canonical_json(value).as_bytes())
 }
 
+/// SHA-256 hex digest of the canonical JSON of tool arguments: the
+/// `arguments_sha256` written in interaction records and in regulus audit
+/// events, so the two always agree. Anyone holding the arguments can recompute
+/// it with regulog's `canonical_json`.
+pub fn arguments_sha256(arguments: &Value) -> String {
+    match CanonValue::from_json(arguments) {
+        Ok(v) => canonical_sha256(&v),
+        // A serde_json::Value always converts; keep a defined value regardless.
+        Err(_) => sha256_hex(arguments.to_string().as_bytes()),
+    }
+}
+
 /// SHA-256 hex digest of some bytes.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
@@ -871,7 +883,7 @@ pub fn interaction_record(
     verdict: &InteractionVerdict,
     contracts_digest: &str,
 ) -> Result<CanonValue, ProofRecordError> {
-    let arguments_sha256 = canonical_sha256(&CanonValue::from_json(&inputs.arguments)?);
+    let arguments_sha256 = arguments_sha256(&inputs.arguments);
     let arguments_semantic_hash = crate::hash::semantic_hash(&inputs.arguments).ok();
     let inputs_json = serde_json::json!({
         "kind": INTERACTION_KIND,

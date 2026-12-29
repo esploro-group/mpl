@@ -66,15 +66,9 @@ async fn main() -> Result<()> {
     tracing::subscriber::set_global_default(subscriber)?;
 
     // Load configuration with environment variable overrides
-    let mut config = ProxyConfig::load_with_env(&args.config).unwrap_or_else(|e| {
-        info!(
-            "Could not load config file: {}, using defaults with env vars",
-            e
-        );
-        let mut cfg = ProxyConfig::default();
-        cfg.apply_env_overrides();
-        cfg
-    });
+    // (falls back to defaults for a missing file; an unreadable file with a
+    // `regulus:` section is an error, so the control plane is never skipped)
+    let mut config = ProxyConfig::load_with_env(&args.config)?;
 
     // Override with CLI args (highest priority)
     if let Some(listen) = args.listen {

@@ -147,9 +147,7 @@ async fn start_mpl_proxy(upstream_addr: SocketAddr, registry_path: &str) -> Sock
         },
         routing: vec![],
         limits: Default::default(),
-        closegate: None,
-
-        actor: Default::default(),
+        ..Default::default()
     };
 
     let state = Arc::new(ProxyState::new(config).await.unwrap());

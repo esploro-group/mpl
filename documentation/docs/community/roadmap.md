@@ -25,6 +25,15 @@ timeline
         Hardening : Conformance Suite
                   : Performance
                   : Documentation
+    section 0.2
+        Finance runtime layer : regulog records
+                              : closegate gate
+                              : regulus controls
+                              : carveout checks
+    section 0.3
+        Regulated production : TLS and mTLS
+                             : SIEM export
+                             : OpenTelemetry
     section Future
         Scale : Vendor Integrations
               : Federation
@@ -104,6 +113,32 @@ The current phase focuses on production readiness, conformance testing, and perf
 
 ---
 
+## 0.2: the finance runtime layer :material-progress-clock:{ .yellow } IN PROGRESS
+
+mpl becomes the layer between supervised agents and the tools that change financial data. It uses the other esploro-group projects rather than reimplementing them. Every integration is off unless configured, and each fails closed. Tracked in the [0.2 milestone](https://github.com/esploro-group/mpl/milestone/1) and on the [Esploro roadmap board](https://github.com/orgs/esploro-group/projects/1).
+
+| Milestone | Status | Description |
+|-----------|--------|-------------|
+| regulog proof records | :material-progress-clock:{ .yellow } In Progress | Each tool call is written as a regulog-format record that `regulog verify-record` and `mpl verify-record` can check ([#32](https://github.com/esploro-group/mpl/issues/32)) |
+| closegate tool gate | :material-check-circle:{ .green } Complete | Ask closegate's `POST /gate/tool-call` before forwarding a tool call: segregation of duties, materiality, human sign-off ([#33](https://github.com/esploro-group/mpl/issues/33)) |
+| regulus control plane | :material-progress-clock:{ .yellow } In Progress | Kill switch, policy check, and PII redaction before anything is stored ([#34](https://github.com/esploro-group/mpl/issues/34)) |
+| carveout checks | :material-clock-outline: Planned | Allow, block or escalate with the cited rule, before the gate ([#43](https://github.com/esploro-group/mpl/issues/43)) |
+| Desktop agents | :material-clock-outline: Planned | `mpl wrap` in front of stdio MCP servers, for Claude Code, Claude Desktop and Cursor ([#15](https://github.com/esploro-group/mpl/issues/15)) |
+| Finance contracts | :material-clock-outline: Planned | Payment instruction, journal entry, money as decimal strings, and tool contracts for closegate and bondfoundry ([#37](https://github.com/esploro-group/mpl/issues/37), [#38](https://github.com/esploro-group/mpl/issues/38), [#39](https://github.com/esploro-group/mpl/issues/39), [#41](https://github.com/esploro-group/mpl/issues/41), [#44](https://github.com/esploro-group/mpl/issues/44)) |
+| End-to-end example | :material-clock-outline: Planned | mpl, closegate and regulus together, with the records verified ([#35](https://github.com/esploro-group/mpl/issues/35)) |
+
+On the other side of these integrations: regulus reads mpl records into its evidence ([regulus#412](https://github.com/esploro-group/regulus/issues/412)) and gains a redaction phase for tool calls ([regulus#411](https://github.com/esploro-group/regulus/issues/411)); regulog verifies a whole folder of records at once ([regulog#128](https://github.com/esploro-group/regulog/issues/128)).
+
+---
+
+## 0.3: run it in a regulated firm :material-clock-outline: PLANNED
+
+What a platform team needs to run mpl in production at a bank, broker or fintech: TLS and mTLS ([#22](https://github.com/esploro-group/mpl/issues/22)), graceful shutdown ([#24](https://github.com/esploro-group/mpl/issues/24)), event-log retention and SIEM export ([#23](https://github.com/esploro-group/mpl/issues/23)), OpenTelemetry ([#16](https://github.com/esploro-group/mpl/issues/16)), real proxy metrics ([#12](https://github.com/esploro-group/mpl/issues/12)), measured latency overhead ([#19](https://github.com/esploro-group/mpl/issues/19)), and a CLI reference that matches the binary ([#14](https://github.com/esploro-group/mpl/issues/14)).
+
+mpl produces evidence. It does not make a deployment compliant with SS1/23, DORA, the EU AI Act or any other regime; how the evidence maps to a regime is the firm's decision.
+
+---
+
 ## Future
 
 Long-term vision items that are planned but not yet scheduled for a specific phase.
@@ -112,7 +147,6 @@ Long-term vision items that are planned but not yet scheduled for a specific pha
 
 | Item | Description |
 |------|-------------|
-| MCP integration | Native integration with Anthropic's Model Context Protocol |
 | A2A vendor integrations | Pre-built connectors for major A2A-compatible platforms |
 | LangChain/LangGraph | First-class MPL middleware for LangChain workflows |
 | CrewAI/AutoGen | Plugin support for popular multi-agent frameworks |
@@ -146,7 +180,6 @@ Long-term vision items that are planned but not yet scheduled for a specific pha
 | Item | Description |
 |------|-------------|
 | SSO/RBAC for registry | Enterprise identity and access management |
-| Audit logging | Comprehensive audit trails for compliance requirements |
 | Multi-tenancy | Isolated namespaces and resource quotas |
 | Conformance certification | Formal certification program for MPL-compliant implementations |
 

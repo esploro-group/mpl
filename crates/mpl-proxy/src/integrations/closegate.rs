@@ -263,7 +263,7 @@ impl ClosegateGate {
     }
 
     /// Resolve the actor from the configured header or value. Never from the body.
-    fn actor(&self, headers: &HeaderMap) -> Option<String> {
+    pub fn actor(&self, headers: &HeaderMap) -> Option<String> {
         self.actor_source().resolve(headers)
     }
 
@@ -565,10 +565,12 @@ pub async fn apply(
     );
     event.gate = Some(super::GateOutcome {
         closegate: Some(decision.clone()),
+        ..Default::default()
     });
     qom.record_event(event).await;
     let outcome = super::GateOutcome {
         closegate: Some(decision),
+        ..Default::default()
     };
     match blocked {
         Some(response) => Err(Box::new((outcome, response))),
@@ -595,7 +597,7 @@ enum Found<'a> {
 }
 
 /// The JSON-RPC message itself, or the payload of an MPL envelope that wraps one.
-fn message_of(value: &Value) -> &Value {
+pub(crate) fn message_of(value: &Value) -> &Value {
     match value.get("payload") {
         Some(inner) if value.get("method").is_none() && inner.get("method").is_some() => inner,
         _ => value,

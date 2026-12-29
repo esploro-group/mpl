@@ -22,6 +22,10 @@ pub struct ProxyConfig {
     /// closegate tool-call gate; off when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closegate: Option<crate::integrations::closegate::ClosegateConfig>,
+    /// regulus control plane (kill switch, policy, PII redaction, audit).
+    /// Off when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regulus: Option<crate::integrations::regulus::RegulusConfig>,
     /// Who tool calls are made by, for every integration (see `integrations::actor`).
     #[serde(
         default,
@@ -53,8 +57,21 @@ impl ProxyConfig {
     /// - MPL_REQUEST_TIMEOUT_MS: Request timeout
     /// - MPL_METRICS_PORT: Metrics server port
     /// - MPL_LOG_LEVEL: Log level (trace, debug, info, warn, error)
+    ///
+    /// A missing or unreadable file falls back to the defaults, except when
+    /// the file declares a `regulus:` section: then the error is returned, so
+    /// a typo cannot silently turn the control plane off.
     pub fn load_with_env<P: AsRef<Path>>(path: P) -> anyhow::Result<Self> {
-        let mut config = Self::load(path).unwrap_or_default();
+        let mut config = match Self::load(&path) {
+            Ok(config) => config,
+            Err(e) if declares_section(path.as_ref(), "regulus") => {
+                return Err(e.context(format!(
+                    "{:?} has a regulus section but could not be loaded",
+                    path.as_ref()
+                )));
+            }
+            Err(_) => Self::default(),
+        };
         config.apply_env_overrides();
         Ok(config)
     }
@@ -136,6 +153,21 @@ impl ProxyConfig {
         let contents = serde_yaml::to_string(self)?;
         std::fs::write(path, contents)?;
         Ok(())
+    }
+}
+
+/// Whether the YAML file at `path` has a top-level `section` key. A file
+/// that is not valid YAML counts when a line starts with `section:`.
+fn declares_section(path: &Path, section: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    match serde_yaml::from_str::<serde_yaml::Value>(&text) {
+        Ok(v) => v.as_mapping().is_some_and(|m| m.contains_key(section)),
+        Err(_) => {
+            let key = format!("{section}:");
+            text.lines().any(|l| l.starts_with(&key))
+        }
     }
 }
 

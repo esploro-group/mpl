@@ -48,11 +48,11 @@ fn config(upstream: SocketAddr, dir: Option<&Path>) -> ProxyConfig {
         },
         routing: vec![],
         limits: Default::default(),
-        closegate: None,
         actor: ActorConfig {
             id: Some("llm:configured".into()),
             header_from: Some("X-MPL-Actor-Id".into()),
         },
+        ..Default::default()
     }
 }
 

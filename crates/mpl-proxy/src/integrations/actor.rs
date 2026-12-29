@@ -1,8 +1,8 @@
 //! Who a tool call is made by: one resolution, shared by every integration.
 //!
-//! The closegate gate (`X-Actor-Id`) and the regulog proof record
-//! (`inputs.actor`) both take the actor from here, so they always name the same
-//! actor. The actor comes only from the proxy configuration or from an incoming
+//! The closegate gate (`X-Actor-Id`), regulus (`CallContext.agent_name`) and
+//! the regulog proof record (`inputs.actor`) all take the actor from here, so
+//! they always name the same actor. The actor comes only from the proxy configuration or from an incoming
 //! header the deployment sets, never from the request body or tool arguments, so
 //! an agent cannot pick who it acts as.
 //!

@@ -52,6 +52,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the config or a deployment-set header, never from tool arguments. Each
   decision is added to the QoM event log. Off unless configured. See
   "Gate MCP tool calls with closegate" in the guides.
+- **regulus control plane in the proxy** (#34). A `regulus:` config section
+  (`url`, `token_env`, `context` with the regulus `CallContext` fields,
+  `timeout_ms`) turns it on; without it nothing changes. Each MCP
+  `tools/call` is checked with `POST /v1/check` phase `tool` (kill switch,
+  identity expiry, policy) before it is forwarded; a refusal comes back as an
+  `isError` tool result with regulus's message and clause, and `halt` also
+  ends the MCP session. Argument, result and validation-error strings are
+  redacted before the QoM event log and learning samples store them, and the
+  call is recorded with `POST /v1/audit/events` (`tool_execution`, argument
+  names and `arguments_sha256` only). Every error fails closed. Redaction
+  uses the `model_output` phase until regulus has a phase for tool data
+  (esploro-group/regulus#411). regulus decides before closegate's gate and
+  uses closegate's actor as `agent_name`; its decisions ride on
+  `GateOutcome.regulus`. A config file with a `regulus:` section that
+  cannot be loaded is now an error instead of a silent fallback to defaults.
 - **regulog proof records (#32).** `mpl_core::proof_record` builds, writes and
   verifies records in regulog's proof-record format, byte-for-byte compatible
   with regulog's Python `canonical_json` / `record_sha256` (own JSON parser and
@@ -66,11 +81,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The BLAKE3 semantic hash is unchanged. Records carry the closegate gate's
   decision (`verdict.closegate`: decision, decided_by, reason, rule_source,
   audit_id, request_id), including for calls the gate blocks.
+  With regulus on, records carry `verdict.regulus`, only the redacted copy of
+  the arguments (`inputs.redacted_arguments`) and redacted validation errors,
+  and the record's `record_sha256` goes on the regulus `tool_execution` audit
+  event. Calls regulus or closegate refuse get a record too.
 - **One actor source for every integration.** A new top-level `actor:` config
-  (`id`, `header_from`) is used by the closegate gate and the proof record alike,
-  through `integrations::actor`. `closegate.actor_id` / `actor_header_from` still
-  work and take precedence as a pair. The actor is never taken from tool
-  arguments.
+  (`id`, `header_from`) is used by the closegate gate, regulus (`agent_name`)
+  and the proof record alike, through `integrations::actor`.
+  `closegate.actor_id` / `actor_header_from` still work and take precedence as
+  a pair. The actor is never taken from tool arguments.
+- **One `arguments_sha256`.** regulus's audit event and the proof record share
+  `mpl_core::proof_record::arguments_sha256`, over regulog's canonical JSON
+  (`ensure_ascii=False`, Python float formatting). Before this, the regulus
+  hash escaped non-ASCII and used serde_json's float format, so it differed
+  from regulog's canonical bytes for non-ASCII text or floats such as `1e-07`.
 - `crates/mpl-protocol/tests/registry_dialect_test.rs`: walks the real
   `registry/` tree and asserts every schema document compiles through
   `SchemaValidator`, and that none declares an unsupported JSON Schema dialect.
