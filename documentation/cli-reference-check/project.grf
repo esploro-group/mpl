@@ -1,0 +1,31 @@
+```grf:context id="downstream-project"
+{
+  "format": "grf.downstream-project/v1",
+  "name": "mpl-cli-reference",
+  "intent": "Keep the MPL CLI reference aligned with the built command-line interface.",
+  "scope": {
+    "allowed": [
+      "Read the CLI reference and run the built MPL binary using help-only invocations",
+      "Check command and option parity and retain reproducible evidence"
+    ],
+    "excluded": [
+      "Start proxy services or access external systems",
+      "Modify runtime policy, perform publication, or expose credentials"
+    ]
+  },
+  "checks": [
+    {
+      "id": "REG-PROJECT-ACCEPTANCE",
+      "argv": [
+        "{python}",
+        "checks/acceptance.py"
+      ],
+      "timeout_seconds": 120
+    }
+  ],
+  "admission": {
+    "mode": "local",
+    "enrollment": "credentials/enrollment.json"
+  }
+}
+```
