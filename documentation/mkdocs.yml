@@ -6,7 +6,7 @@ repo_url: https://github.com/esploro-group/mpl
 repo_name: esploro-group/mpl
 edit_uri: edit/main/documentation/docs/
 
-copyright: Copyright &copy; 2024-2026 Esploro Group
+copyright: Copyright &copy; 2024-2026 Skelf Research Limited
 
 theme:
   name: material
