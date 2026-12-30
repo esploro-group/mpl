@@ -332,6 +332,7 @@ observability:
   expired event files based on their last modification time, at startup and
   hourly while the proxy runs. Zero also disables deletion. With retention
   enabled, a new event on a new UTC day starts a new segment.
+  The QoM audit directory must not be the same as `proof_records_dir`.
 - `max_file_mb` defaults to 64 MiB. Before an append would cross the limit,
   the proxy renames the current file to
   `qom_events-<UTC-rotation-timestamp>-<id>.jsonl`. Zero disables size-based
