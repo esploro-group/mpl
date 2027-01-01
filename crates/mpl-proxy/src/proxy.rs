@@ -27,6 +27,38 @@ use crate::metrics::MetricsState;
 use crate::qom_recorder::{QomEvent, QomRecorder, QomRecorderConfig, QomScores};
 use crate::traffic::TrafficRecorder;
 
+/// Error code for a request body over `transport.max_body_size`.
+pub const E_PAYLOAD_TOO_LARGE: &str = "E-PAYLOAD-TOO-LARGE";
+
+/// The 413 response for a request body over `limit` bytes.
+fn payload_too_large(limit: usize) -> Response<Body> {
+    let body = serde_json::json!({
+        "error": E_PAYLOAD_TOO_LARGE,
+        "message": format!(
+            "Request body is larger than transport.max_body_size ({limit} bytes)"
+        ),
+        "max_body_size": limit,
+    });
+    Response::builder()
+        .status(StatusCode::PAYLOAD_TOO_LARGE)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("static 413 response with literal header + JSON body always builds")
+}
+
+/// Whether reading a body failed because it went over the length limit
+/// (as opposed to the client going away mid-body).
+fn is_length_limit_error(err: &axum::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = source {
+        if e.is::<http_body_util::LengthLimitError>() {
+            return true;
+        }
+        source = e.source();
+    }
+    false
+}
+
 /// MPL headers
 pub const HEADER_STYPE: &str = "X-MPL-SType";
 pub const HEADER_PROFILE: &str = "X-MPL-Profile";
@@ -838,8 +870,21 @@ impl ProxyState {
             .and_then(|v| v.to_str().ok())
             .map(String::from);
 
-        // Read body
-        let body_bytes = axum::body::to_bytes(request.into_body(), usize::MAX).await?;
+        // Read the body, at most `transport.max_body_size` bytes. A larger body is
+        // refused with 413 before anything is parsed, recorded or forwarded.
+        let limit = self.config.transport.max_body_size;
+        let declared_len = headers
+            .get(axum::http::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        if declared_len.is_some_and(|len| len > limit as u64) {
+            return Ok(payload_too_large(limit));
+        }
+        let body_bytes = match axum::body::to_bytes(request.into_body(), limit).await {
+            Ok(bytes) => bytes,
+            Err(err) if is_length_limit_error(&err) => return Ok(payload_too_large(limit)),
+            Err(err) => return Err(err.into()),
+        };
 
         // Parse payload for traffic recording
         let payload: serde_json::Value =

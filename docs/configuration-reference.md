@@ -99,7 +99,8 @@ transport:
   # Maximum retries for transient failures (default: 3)
   max_retries: 3
 
-  # Maximum request body size in bytes (default: 10485760 = 10MB)
+  # Maximum request body size in bytes (default: 10485760 = 10MB).
+  # A larger request gets 413 (E-PAYLOAD-TOO-LARGE) and is not forwarded.
   max_body_size: 10485760
 
 #==============================================================================

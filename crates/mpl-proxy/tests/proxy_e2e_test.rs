@@ -121,6 +121,15 @@ async fn start_tracked_mcp_server(tracker: Arc<RequestTracker>) -> SocketAddr {
 
 /// Start MPL proxy pointing to upstream
 async fn start_mpl_proxy(upstream_addr: SocketAddr, registry_path: &str) -> SocketAddr {
+    start_mpl_proxy_with_body_limit(upstream_addr, registry_path, None).await
+}
+
+/// Start MPL proxy pointing to upstream, optionally with `transport.max_body_size` set.
+async fn start_mpl_proxy_with_body_limit(
+    upstream_addr: SocketAddr,
+    registry_path: &str,
+    max_body_size: Option<usize>,
+) -> SocketAddr {
     use mpl_proxy::config::{
         MplConfig, ObservabilityConfig, ProxyConfig, ProxyMode, TransportConfig,
     };
@@ -128,12 +137,17 @@ async fn start_mpl_proxy(upstream_addr: SocketAddr, registry_path: &str) -> Sock
     use mpl_proxy::proxy::ProxyState;
     use std::sync::Arc;
 
+    let mut transport = TransportConfig {
+        listen: "127.0.0.1:0".to_string(),
+        upstream: upstream_addr.to_string(),
+        ..Default::default()
+    };
+    if let Some(limit) = max_body_size {
+        transport.max_body_size = limit;
+    }
+
     let config = ProxyConfig {
-        transport: TransportConfig {
-            listen: "127.0.0.1:0".to_string(),
-            upstream: upstream_addr.to_string(),
-            ..Default::default()
-        },
+        transport,
         mpl: MplConfig {
             registry: registry_path.to_string(),
             mode: ProxyMode::Transparent,
@@ -298,4 +312,109 @@ async fn test_proxy_with_mpl_envelope() {
     // Check QoM result header is present
     let qom_result = response.headers().get("X-MPL-QoM-Result");
     assert!(qom_result.is_some(), "QoM result header should be present");
+}
+
+/// A `tools/call` body whose serialized length is exactly `len` bytes.
+fn tools_call_body_of_len(len: usize) -> Vec<u8> {
+    let build = |pad: usize| {
+        serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "echo", "arguments": {"pad": "x".repeat(pad)}}
+        }))
+        .unwrap()
+    };
+    let base = build(0).len();
+    assert!(len >= base, "requested body shorter than the JSON skeleton");
+    let body = build(len - base);
+    assert_eq!(body.len(), len);
+    body
+}
+
+const BODY_LIMIT: usize = 1024;
+
+#[tokio::test]
+async fn test_proxy_refuses_body_over_max_body_size() {
+    let tracker = Arc::new(RequestTracker::new());
+    let mcp_addr = start_tracked_mcp_server(tracker.clone()).await;
+    let proxy_addr =
+        start_mpl_proxy_with_body_limit(mcp_addr, REGISTRY_PATH, Some(BODY_LIMIT)).await;
+
+    let response = reqwest::Client::new()
+        .post(format!("http://{}/mcp", proxy_addr))
+        .header("content-type", "application/json")
+        .body(tools_call_body_of_len(BODY_LIMIT + 1))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"], "E-PAYLOAD-TOO-LARGE");
+    assert_eq!(body["max_body_size"], BODY_LIMIT);
+    assert_eq!(
+        tracker.get(),
+        0,
+        "an oversized body must not reach the upstream"
+    );
+}
+
+#[tokio::test]
+async fn test_proxy_refuses_chunked_body_over_max_body_size() {
+    let tracker = Arc::new(RequestTracker::new());
+    let mcp_addr = start_tracked_mcp_server(tracker.clone()).await;
+    let proxy_addr =
+        start_mpl_proxy_with_body_limit(mcp_addr, REGISTRY_PATH, Some(BODY_LIMIT)).await;
+
+    // A chunked body has no Content-Length, so the limit has to hold while reading.
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = tools_call_body_of_len(BODY_LIMIT * 4);
+    let mut raw = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {proxy_addr}\r\nContent-Type: application/json\r\n\
+         Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes();
+    for chunk in body.chunks(256) {
+        raw.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+        raw.extend_from_slice(chunk);
+        raw.extend_from_slice(b"\r\n");
+    }
+    raw.extend_from_slice(b"0\r\n\r\n");
+
+    let mut stream = tokio::net::TcpStream::connect(proxy_addr).await.unwrap();
+    stream.write_all(&raw).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    let response = String::from_utf8_lossy(&response);
+
+    assert!(
+        response.starts_with("HTTP/1.1 413"),
+        "expected 413, got: {response}"
+    );
+    assert!(response.contains("E-PAYLOAD-TOO-LARGE"));
+    assert_eq!(
+        tracker.get(),
+        0,
+        "an oversized body must not reach the upstream"
+    );
+}
+
+#[tokio::test]
+async fn test_proxy_forwards_body_at_max_body_size() {
+    let tracker = Arc::new(RequestTracker::new());
+    let mcp_addr = start_tracked_mcp_server(tracker.clone()).await;
+    let proxy_addr =
+        start_mpl_proxy_with_body_limit(mcp_addr, REGISTRY_PATH, Some(BODY_LIMIT)).await;
+
+    let response = reqwest::Client::new()
+        .post(format!("http://{}/mcp", proxy_addr))
+        .header("content-type", "application/json")
+        .body(tools_call_body_of_len(BODY_LIMIT))
+        .send()
+        .await
+        .unwrap();
+
+    assert!(response.status().is_success(), "got {}", response.status());
+    assert_eq!(tracker.get(), 1);
 }
