@@ -203,7 +203,9 @@ pub struct TransportConfig {
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
 
-    /// Maximum request body size in bytes
+    /// Maximum request body size in bytes. A proxied request with a larger
+    /// body gets `413 Payload Too Large` (`E-PAYLOAD-TOO-LARGE`) and is not
+    /// forwarded.
     #[serde(default = "default_max_body_size")]
     pub max_body_size: usize,
 

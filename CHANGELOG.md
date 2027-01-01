@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of Homebrew, Go and release-binary routes that do not exist.
 
 ### Fixed
+- **`transport.max_body_size` is enforced.** The proxy read request bodies of any
+  size into memory and ignored the setting. A body over the limit, with or without
+  `Content-Length`, now gets `413 Payload Too Large` (`E-PAYLOAD-TOO-LARGE`) and
+  is not parsed, recorded or forwarded
+  ([#70](https://github.com/esploro-group/mpl/issues/70)).
 - **JSON Schema dialect mismatch.** The registry, README and documentation all
   declare JSON Schema 2020-12, but `SchemaValidator` called
   `.with_draft(Draft::Draft7)`, which takes precedence over a schema's own
