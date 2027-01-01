@@ -196,6 +196,7 @@ pub mod local_reason {
     pub const NO_TOOL_NAME: &str = "NO_TOOL_NAME";
     pub const BAD_ARGUMENTS: &str = "BAD_ARGUMENTS";
     pub const BATCH_NOT_GATED: &str = "BATCH_NOT_GATED";
+    pub const UNREADABLE_BATCH: &str = "UNREADABLE_BATCH";
 }
 
 /// Result of gating one request.
@@ -256,6 +257,15 @@ impl CarveoutGate {
     pub async fn check(&self, payload: &Value) -> GateStep {
         match find_tool_call(payload) {
             Found::Nothing => GateStep::NotGated,
+            Found::Unreadable(what) => {
+                let decision = self.local("(batch)".to_string(), local_reason::UNREADABLE_BATCH);
+                let message = format!(
+                    "mpl carveout gate: {what} is not forwarded (fail closed). Send each \
+                     tools/call as a JSON object."
+                );
+                let response = error_response(None, &message, &decision);
+                GateStep::Block(decision, response)
+            }
             Found::Batch(names) => {
                 // A batch is gated only if one of its calls would be; then it is refused whole.
                 if !names.iter().any(|n| match n {

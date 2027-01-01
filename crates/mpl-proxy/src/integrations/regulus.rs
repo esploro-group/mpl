@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tracing::{error, warn};
 
-use super::closegate::message_of;
+use super::closegate::{message_of, rpc_of, Rpc};
 
 /// Default control-plane URL, the same as the regulus Python client.
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8787";
@@ -627,13 +627,30 @@ impl RegulusControl {
             }
         }
 
-        let message = message_of(payload);
-        if let Value::Array(batch) = message {
-            if batch.iter().any(|m| is_tool_call(message_of(m))) {
-                return PreCall::refused(None, batch_refused_response());
+        let message = match rpc_of(payload) {
+            Rpc::Unreadable(what) => {
+                return PreCall::refused(
+                    None,
+                    batch_refused_response(&format!(
+                        "{what} is refused while the regulus control plane is configured; \
+                         send each tools/call as a JSON object."
+                    )),
+                );
             }
-            return PreCall::Pass;
-        }
+            Rpc::Batch(items) => {
+                if items.into_iter().any(is_tool_call) {
+                    return PreCall::refused(
+                        None,
+                        batch_refused_response(
+                            "Batched tools/call requests are refused while the regulus control \
+                             plane is configured; send each tools/call on its own.",
+                        ),
+                    );
+                }
+                return PreCall::Pass;
+            }
+            Rpc::Single(message) => message,
+        };
         if !is_tool_call(message) {
             return PreCall::Pass;
         }
@@ -803,11 +820,12 @@ fn is_tool_call(v: &Value) -> bool {
 }
 
 /// Whether the request is (or batches, or wraps) a `tools/call`, without
-/// asking regulus.
+/// asking regulus. A batch that cannot be read counts as one.
 pub fn is_tool_call_request(payload: &Value) -> bool {
-    match message_of(payload) {
-        Value::Array(batch) => batch.iter().any(|m| is_tool_call(message_of(m))),
-        m => is_tool_call(m),
+    match rpc_of(payload) {
+        Rpc::Unreadable(_) => true,
+        Rpc::Batch(items) => items.into_iter().any(is_tool_call),
+        Rpc::Single(m) => is_tool_call(m),
     }
 }
 
@@ -959,13 +977,13 @@ fn session_ended_response(payload: &Value) -> Response<Body> {
     json_response(StatusCode::NOT_FOUND, Some("halt"), body)
 }
 
-fn batch_refused_response() -> Response<Body> {
+fn batch_refused_response(message: &str) -> Response<Body> {
     let body = json!({
         "jsonrpc": "2.0",
         "id": null,
         "error": {
             "code": -32600,
-            "message": "Batched tools/call requests are refused while the regulus control plane is configured; send each tools/call on its own.",
+            "message": message,
         }
     });
     json_response(StatusCode::BAD_REQUEST, Some("block"), body)

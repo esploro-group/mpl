@@ -466,6 +466,94 @@ async fn batch_with_a_gated_call_is_refused() {
     assert_eq!(h.upstream_hits(), 0);
 }
 
+fn envelope(payload: Value) -> Value {
+    json!({"stype": "mcp.tools.call.v1", "payload": payload})
+}
+
+fn tools_list(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/list"})
+}
+
+#[tokio::test]
+async fn enveloped_batch_with_a_refused_call_is_refused_whole() {
+    let h = Harness::new(|cfg| cfg.tools = vec!["post_*".into()]).await;
+    let batch = json!([
+        tool_call("read_ledger", json!({})),
+        tool_call("post_journal", json!({"amount": 5})),
+    ]);
+    for body in [
+        batch.clone(),
+        envelope(batch.clone()),
+        // A batch item may carry its own envelope.
+        envelope(json!([envelope(tool_call("post_journal", json!({})))])),
+        // Envelopes inside envelopes are read through.
+        envelope(envelope(batch)),
+    ] {
+        let resp = h.post(body.clone(), &[]).await;
+        assert_eq!(resp["error"]["code"], -32600, "{body}");
+        assert_eq!(
+            resp["error"]["data"]["closegate"]["reason"],
+            "BATCH_NOT_GATED"
+        );
+    }
+    assert_eq!(h.gate.count(), 0);
+    assert_eq!(h.upstream_hits(), 0);
+}
+
+#[tokio::test]
+async fn batch_of_ungated_calls_passes_bare_or_enveloped() {
+    let h = Harness::new(|cfg| cfg.tools = vec!["post_*".into()]).await;
+    let batch = json!([tools_list(1), tool_call("read_ledger", json!({}))]);
+    h.post(batch.clone(), &[]).await;
+    h.post(envelope(batch), &[]).await;
+    assert_eq!(h.gate.count(), 0);
+    assert_eq!(h.upstream_hits(), 2);
+}
+
+#[tokio::test]
+async fn nested_envelope_tool_call_is_gated() {
+    let h = Harness::new(|_| {}).await;
+    let resp = h
+        .post(
+            envelope(envelope(tool_call("post_journal", json!({})))),
+            &[],
+        )
+        .await;
+    assert!(error_text(&resp).contains("MAP_DENIES_TOOL"), "{resp}");
+    assert_eq!(h.gate.count(), 1);
+    assert_eq!(h.upstream_hits(), 0);
+}
+
+#[tokio::test]
+async fn unreadable_batches_are_refused_bare_or_enveloped() {
+    let h = Harness::new(|cfg| cfg.tools = vec!["post_*".into()]).await;
+    for batch in [
+        json!([]),
+        json!([tool_call("read_ledger", json!({})), 5]),
+        json!([tools_list(1), [tool_call("post_journal", json!({}))]]),
+    ] {
+        for body in [batch.clone(), envelope(batch)] {
+            let resp = h.post(body.clone(), &[]).await;
+            assert_eq!(resp["error"]["code"], -32600, "{body}");
+            assert_eq!(
+                resp["error"]["data"]["closegate"]["reason"],
+                "UNREADABLE_BATCH"
+            );
+        }
+    }
+    assert_eq!(h.gate.count(), 0);
+    assert_eq!(h.upstream_hits(), 0);
+}
+
+#[tokio::test]
+async fn enveloped_data_lists_are_not_read_as_batches() {
+    let h = Harness::new(|_| {}).await;
+    h.post(envelope(json!([1, 2, 3])), &[]).await;
+    h.post(envelope(json!([{"account": "1030"}])), &[]).await;
+    assert_eq!(h.gate.count(), 0);
+    assert_eq!(h.upstream_hits(), 2);
+}
+
 #[tokio::test]
 async fn bad_tool_calls_fail_closed() {
     let h = Harness::new(|_| {}).await;

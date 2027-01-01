@@ -698,6 +698,60 @@ async fn batched_tool_calls_are_refused() {
     assert_no_pii(&everything_stored(&h).await);
 }
 
+fn tools_list(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/list"})
+}
+
+#[tokio::test]
+async fn enveloped_batch_with_a_tool_call_is_refused() {
+    let h = harness().await;
+    for body in [
+        json!({"stype": STYPE, "payload": [tools_list(51), tool_call(52)]}),
+        // A batch item may carry its own envelope.
+        json!({"stype": STYPE, "payload": [{"stype": STYPE, "payload": tool_call(53)}]}),
+        // Envelopes inside envelopes are read through.
+        json!({"stype": STYPE, "payload": {"stype": STYPE, "payload": [tool_call(54)]}}),
+    ] {
+        let (status, _, resp) = send(&h, &body, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(resp["error"]["code"], -32600);
+    }
+    assert!(h.upstream.lock().unwrap().is_empty());
+    assert!(calls(&h, "/v1/check").is_empty());
+    assert_no_pii(&everything_stored(&h).await);
+}
+
+#[tokio::test]
+async fn batches_without_a_tool_call_pass_bare_or_enveloped() {
+    let h = harness().await;
+    for body in [
+        json!([tools_list(55), tools_list(56)]),
+        json!({"stype": STYPE, "payload": [tools_list(57), tools_list(58)]}),
+    ] {
+        let (status, _, _) = send(&h, &body, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    assert_eq!(h.upstream.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn unreadable_batches_are_refused_bare_or_enveloped() {
+    let h = harness().await;
+    for batch in [
+        json!([]),
+        json!([tool_call(59), 5]),
+        json!([tools_list(60), "x"]),
+    ] {
+        for body in [batch.clone(), json!({"stype": STYPE, "payload": batch})] {
+            let (status, _, resp) = send(&h, &body, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(resp["error"]["code"], -32600);
+        }
+    }
+    assert!(h.upstream.lock().unwrap().is_empty());
+    assert!(calls(&h, "/v1/check").is_empty());
+}
+
 #[test]
 fn off_unless_configured_and_bad_config_is_an_error() {
     assert!(ProxyConfig::default().regulus.is_none());

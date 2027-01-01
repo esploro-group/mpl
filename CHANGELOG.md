@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of Homebrew, Go and release-binary routes that do not exist.
 
 ### Fixed
+- **Tool-call gates check every call in a batch, bare or inside an MPL envelope.**
+  closegate, carveout and regulus read a JSON-RPC batch carried as an envelope's
+  `payload` (and envelopes nested in envelopes or in batch items) the same way as
+  a bare batch, so a batch with a gated `tools/call` is refused whole. A batch
+  that cannot be read, because it is empty or holds an item that is not a JSON
+  object, is refused too (`UNREADABLE_BATCH`) instead of being forwarded.
 - **`transport.max_body_size` is enforced.** The proxy read request bodies of any
   size into memory and ignored the setting. A body over the limit, with or without
   `Content-Length`, now gets `413 Payload Too Large` (`E-PAYLOAD-TOO-LARGE`) and
