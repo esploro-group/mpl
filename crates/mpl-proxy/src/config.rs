@@ -206,6 +206,56 @@ pub struct TransportConfig {
     /// Maximum request body size in bytes
     #[serde(default = "default_max_body_size")]
     pub max_body_size: usize,
+
+    /// TLS configuration for listener and upstream connections
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsConfig>,
+}
+
+/// TLS configuration for transport
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct TlsConfig {
+    /// Upstream HTTPS / mTLS configuration
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<UpstreamTlsConfig>,
+
+    /// Listener HTTPS / mTLS configuration
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<ListenTlsConfig>,
+}
+
+/// Upstream TLS configuration
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct UpstreamTlsConfig {
+    /// Path to PEM file containing extra trusted root CA certificate(s)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_file: Option<String>,
+
+    /// Path to PEM file containing client certificate chain for mTLS
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<String>,
+
+    /// Path to PEM file containing client private key for mTLS
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_key: Option<String>,
+
+    /// Disable upstream certificate verification (off by default; logs a warning when enabled)
+    #[serde(default)]
+    pub insecure_skip_verify: bool,
+}
+
+/// Listener TLS configuration
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ListenTlsConfig {
+    /// Path to PEM file containing server certificate chain
+    pub cert_file: String,
+
+    /// Path to PEM file containing server private key
+    pub key_file: String,
+
+    /// Path to PEM file containing CA certificate(s) for mTLS client verification
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_ca: Option<String>,
 }
 
 fn default_connect_timeout() -> u64 {
@@ -239,11 +289,24 @@ impl Default for TransportConfig {
             idle_timeout_ms: default_idle_timeout(),
             max_retries: default_max_retries(),
             max_body_size: default_max_body_size(),
+            tls: None,
         }
     }
 }
 
 impl TransportConfig {
+    /// Resolve `upstream` into a base URL without a trailing slash.
+    ///
+    /// Full `http://` and `https://` URLs are preserved; bare `host:port`
+    /// values default to `http://` for backwards compatibility.
+    pub fn upstream_base_url(&self) -> String {
+        let trimmed = self.upstream.trim_end_matches('/');
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            trimmed.to_string()
+        } else {
+            format!("http://{}", trimmed)
+        }
+    }
     /// Get connect timeout as Duration
     pub fn connect_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_millis(self.connect_timeout_ms)

@@ -64,11 +64,28 @@ transport:
   # Address to listen on (format: "host:port")
   listen: "0.0.0.0:9443"
 
-  # Upstream server address (format: "host:port")
+  # Upstream server address ("host:port" -> http://, or full "http://" / "https://" URL)
   upstream: "localhost:8080"
 
   # Protocol type: http, websocket, grpc
   protocol: http
+
+  # Optional TLS / mTLS configuration (fail-closed if configured files cannot be loaded)
+  tls:
+    listen:
+      # Server certificate chain and private key (PEM)
+      cert_file: "/etc/mpl/tls/tls.crt"
+      key_file: "/etc/mpl/tls/tls.key"
+      # Optional CA bundle to require client certificates (mTLS)
+      client_ca: "/etc/mpl/tls/ca.crt"
+    upstream:
+      # Optional extra root CA certificate(s) for verifying upstream HTTPS servers
+      ca_file: "/etc/mpl/tls/upstream-ca.crt"
+      # Optional client certificate and key for upstream mTLS
+      client_cert: "/etc/mpl/tls/client.crt"
+      client_key: "/etc/mpl/tls/client.key"
+      # Disable upstream certificate verification (default: false; logs a warning when true)
+      insecure_skip_verify: false
 
   # Connection timeout in milliseconds (default: 5000)
   connect_timeout_ms: 5000

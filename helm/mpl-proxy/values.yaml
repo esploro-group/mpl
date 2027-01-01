@@ -63,11 +63,27 @@ transport:
   # Listen port
   port: 9443
 
-  # Upstream server address
+  # Upstream server address (host:port or full http:// / https:// URL)
   upstream: ""
 
   # Protocol: http, websocket, grpc
   protocol: http
+
+  # TLS configuration (mount a Kubernetes TLS secret when enabled)
+  tls:
+    secretName: ""
+    mountPath: /etc/mpl/tls
+    listen:
+      enabled: false
+      certFile: tls.crt
+      keyFile: tls.key
+      clientCa: ""
+    upstream:
+      enabled: false
+      caFile: ""
+      clientCert: ""
+      clientKey: ""
+      insecureSkipVerify: false
 
 # Observability
 observability:

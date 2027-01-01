@@ -162,12 +162,8 @@ impl ProxyState {
         data_dir: Option<&str>,
         learning_enabled: bool,
     ) -> Result<Self> {
-        // Build HTTP client with configured timeouts
-        let client = Client::builder()
-            .connect_timeout(config.transport.connect_timeout())
-            .timeout(config.transport.request_timeout())
-            .pool_idle_timeout(config.transport.idle_timeout())
-            .build()?;
+        // Build HTTP/HTTPS client with configured timeouts and optional TLS/mTLS
+        let client = crate::tls::build_upstream_client(&config.transport)?;
 
         // One actor source for every integration (closegate's own pair, else `actor:`).
         let actor = crate::integrations::actor::effective(&config);
@@ -823,8 +819,13 @@ impl ProxyState {
         use crate::traffic::{StypeInferrer, TrafficRecord};
 
         let start_time = std::time::Instant::now();
-        let upstream = &self.config.transport.upstream;
-        let uri = format!("http://{}/{}", upstream, path);
+        let base_url = self.config.transport.upstream_base_url();
+        let trimmed_path = path.trim_start_matches('/');
+        let uri = if trimmed_path.is_empty() {
+            base_url
+        } else {
+            format!("{}/{}", base_url, trimmed_path)
+        };
 
         debug!("Forwarding to: {}", uri);
 

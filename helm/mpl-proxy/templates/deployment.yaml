@@ -48,6 +48,9 @@ spec:
             httpGet:
               path: /health
               port: proxy
+              {{- if .Values.transport.tls.listen.enabled }}
+              scheme: HTTPS
+              {{- end }}
             initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
             periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
@@ -58,6 +61,9 @@ spec:
             httpGet:
               path: /health
               port: proxy
+              {{- if .Values.transport.tls.listen.enabled }}
+              scheme: HTTPS
+              {{- end }}
             initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
             periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
             timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
@@ -71,6 +77,11 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.transport.tls.secretName }}
+            - name: tls-certs
+              mountPath: {{ .Values.transport.tls.mountPath }}
+              readOnly: true
+            {{- end }}
             # QoM history: /app/.mpl is owned by 1000 in the image, and has to
             # stay writable while the root filesystem is read-only.
             - name: data
@@ -81,6 +92,11 @@ spec:
             name: {{ include "mpl-proxy.fullname" . }}-config
         - name: tmp
           emptyDir: {}
+        {{- if .Values.transport.tls.secretName }}
+        - name: tls-certs
+          secret:
+            secretName: {{ .Values.transport.tls.secretName }}
+        {{- end }}
         - name: data
           emptyDir: {}
       {{- with .Values.nodeSelector }}

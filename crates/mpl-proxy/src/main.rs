@@ -122,12 +122,23 @@ async fn main() -> Result<()> {
         .with_state(proxy_state.clone())
         .layer(ServiceBuilder::new().layer(MplMiddleware::new(proxy_state.clone())));
 
+    // Validate and load listener TLS config eagerly (fail closed before binding)
+    let tls_state = match config.transport.tls.as_ref().and_then(|t| t.listen.clone()) {
+        Some(listen_tls) => Some(Arc::new(mpl_proxy::tls::TlsListenerState::new(listen_tls)?)),
+        None => None,
+    };
+
     // Start main proxy server
     let addr: SocketAddr = config.transport.listen.parse()?;
     let listener = TcpListener::bind(addr).await?;
-    info!("Proxy server listening on {}", addr);
 
-    axum::serve(listener, app).await?;
+    if let Some(tls_state) = tls_state {
+        info!("Proxy server listening on {} (HTTPS)", addr);
+        mpl_proxy::tls::serve_tls(listener, tls_state, app).await?;
+    } else {
+        info!("Proxy server listening on {}", addr);
+        axum::serve(listener, app).await?;
+    }
 
     Ok(())
 }

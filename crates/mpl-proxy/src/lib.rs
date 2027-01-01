@@ -11,4 +11,5 @@ pub mod metrics;
 pub mod middleware;
 pub mod proxy;
 pub mod qom_recorder;
+pub mod tls;
 pub mod traffic;
