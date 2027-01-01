@@ -1,0 +1,15 @@
+# What closegate does with each ledger tool. The first match wins, and a tool
+# that matches nothing is denied.
+#
+# effect: write applies closegate's policy. With the policy the engine image
+# ships, an entry above USD 10,000, or one that touches account 1030
+# (Customer Funds), waits for a human.
+tools:
+  "mcp__ledger__list_accounts":
+    effect: read
+  "mcp__ledger__post_journal_entry":
+    effect: write
+    amount: "lines[].debit"
+    accounts: ["lines[].account"]
+  "mcp__ledger__*":
+    effect: deny

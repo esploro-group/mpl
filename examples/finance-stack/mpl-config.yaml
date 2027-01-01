@@ -1,0 +1,32 @@
+# mpl in front of the demo ledger, asking regulus first and closegate second.
+
+transport:
+  listen: "0.0.0.0:9443"
+  upstream: "ledger-mcp:8080"
+
+mpl:
+  registry: "./registry"
+  mode: transparent
+  # One proof record per tool call, in regulog's format. The directory is on a
+  # volume, so `regulog verify-record` can read the same files.
+  proof_records_dir: /app/.mpl/proofs
+
+observability:
+  metrics_port: 9100
+
+# The one name closegate, regulus and the proof records all use for the agent.
+actor:
+  id: llm:finance-agent
+
+regulus:
+  url: http://regulus-server:8787
+  context:
+    app_name: finance-stack-demo
+    tenant_id: demo
+    purpose_code: BOOKKEEPING # the UK GDPR profile refuses calls without one
+    region: europe-west2
+
+closegate:
+  url: http://closegate-engine:8001
+  tools: ["*"]
+  tool_name_prefix: mcp__ledger__

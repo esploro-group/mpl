@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`examples/finance-stack`**: one command runs mpl with closegate, regulus and
+  regulog in front of a demo ledger, and shows an allowed call, a call held for
+  sign-off, redaction, and verified records
+  ([#35](https://github.com/esploro-group/mpl/issues/35)).
 - **QoM audit logs** rotate by size, support optional retention and JSONL
   export to stdout or stderr, and expose write failures through the
   `mpl_qom_audit_write_failures_total` Prometheus counter ([#23](https://github.com/esploro-group/mpl/issues/23)).

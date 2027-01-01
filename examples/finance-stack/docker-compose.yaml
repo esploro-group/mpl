@@ -1,0 +1,120 @@
+# The finance stack on one machine: agent -> mpl -> ledger, with regulus and
+# closegate deciding each tool call. Start it with ./demo.sh (see README.md).
+#
+# closegate, regulus and regulog are built from source at a fixed commit, so a
+# change in one of them cannot break the demo. To try a newer one, change the
+# commit after the '#'. No prebuilt image of them is pulled: these services have
+# no `image:` name, so Compose can only build them.
+
+name: mpl-finance-stack
+
+services:
+  # The upstream MCP server. It has a write tool and no policy of its own.
+  ledger-mcp:
+    image: python:3.12-slim
+    command: ["python", "-u", "/app/ledger_mcp.py"]
+    user: "1000:1000"
+    volumes:
+      - ./ledger/ledger_mcp.py:/app/ledger_mcp.py:ro
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # closegate: does this posting need a human?
+  closegate-engine:
+    build:
+      context: https://github.com/esploro-group/closegate.git#d04d8384747cea19c44a53cf61eaa6cb3721e3bf
+      dockerfile: deploy/Dockerfile
+      target: engine
+    environment:
+      CLOSEGATE_SEED_PACK: none # no sample ledger; the gate needs only its policy
+      CLOSEGATE_MCP_PORT: "8001"
+      CLOSEGATE_MCP_ALLOWED_HOSTS: "closegate-engine:*"
+      CLOSEGATE_MCP_AUTH_TOKEN: ${CLOSEGATE_GATE_TOKEN:-demo-gate-token}
+      CLOSEGATE_TOOL_GATE_MAP: /config/tool-gate.yaml
+    volumes:
+      - ./tool-gate.yaml:/config/tool-gate.yaml:ro
+      - closegate-data:/data
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8001/healthz"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # regulus: kill switch, policy, redaction and audit trail.
+  regulus-server:
+    build:
+      context: ./regulus
+      additional_contexts:
+        regulus-src: https://github.com/esploro-group/regulus.git#1bf3fdcdb7cabff78f0517278c4629fd92253661
+    environment:
+      REGULUS_SERVER_TOKEN: ${REGULUS_SERVER_TOKEN:-demo-regulus-token}
+    volumes:
+      - regulus-data:/data
+    networks: [back]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8787/v1/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  # mpl: the only service the agent can reach.
+  mpl-proxy:
+    build:
+      context: ../..
+    environment:
+      CLOSEGATE_GATE_TOKEN: ${CLOSEGATE_GATE_TOKEN:-demo-gate-token}
+      REGULUS_SERVER_TOKEN: ${REGULUS_SERVER_TOKEN:-demo-regulus-token}
+    volumes:
+      - ./mpl-config.yaml:/app/mpl-config.yaml:ro
+      - mpl-data:/app/.mpl
+    networks: [front, back]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9443/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      ledger-mcp: { condition: service_healthy }
+      closegate-engine: { condition: service_healthy }
+      regulus-server: { condition: service_healthy }
+
+  # The agent, scripted (no model, no API key). demo.sh runs it once per call.
+  agent:
+    image: python:3.12-slim
+    profiles: [tools]
+    entrypoint: ["python", "/app/agent.py"]
+    user: "1000:1000"
+    environment:
+      MPL_URL: http://mpl-proxy:9443/mcp
+    volumes:
+      - ./agent.py:/app/agent.py:ro
+    networks: [front]
+
+  # regulog's CLI, reading the records mpl wrote. It has no network.
+  regulog:
+    profiles: [tools]
+    build:
+      context: ./regulog
+      additional_contexts:
+        regulog-src: https://github.com/esploro-group/regulog.git#55275c1c025b0c5aefa31c87b4e020fb66119694
+    volumes:
+      - mpl-data:/mpl-data:ro
+    network_mode: none
+
+networks:
+  # The agent is only on `front`, so it cannot go around mpl. Both networks are
+  # internal: nothing in the demo can call out.
+  front:
+    internal: true
+  back:
+    internal: true
+
+volumes:
+  closegate-data:
+  regulus-data:
+  mpl-data:
