@@ -239,3 +239,152 @@ async fn a_malformed_config_is_rejected_before_any_call() {
     cfg.checks[0].pack = "/etc/passwd".to_string();
     assert!(CarveoutGate::from_config(&cfg).is_err());
 }
+
+// ── through the proxy: batches, bare or inside an MPL envelope ──────────────
+
+mod through_the_proxy {
+    use super::*;
+    use axum::{routing::post, Json, Router};
+    use mpl_proxy::config::{MplConfig, ObservabilityConfig, ProxyConfig, TransportConfig};
+    use mpl_proxy::handlers;
+    use mpl_proxy::proxy::ProxyState;
+    use std::net::SocketAddr;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+    use tokio::net::TcpListener;
+
+    async fn serve(app: Router) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    struct Proxy {
+        addr: SocketAddr,
+        hits: Arc<AtomicU32>,
+    }
+
+    impl Proxy {
+        async fn start(verdict: &str) -> Self {
+            let hits = Arc::new(AtomicU32::new(0));
+            let counter = hits.clone();
+            let handler = move |Json(req): Json<Value>| {
+                let counter = counter.clone();
+                async move {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"jsonrpc": "2.0", "id": req.get("id").cloned(),
+                        "result": {"content": [{"type": "text", "text": "upstream ran it"}]}}))
+                }
+            };
+            let upstream = serve(Router::new().route("/*path", post(handler))).await;
+            let data_dir =
+                std::env::temp_dir().join(format!("mpl-carveout-test-{}", uuid::Uuid::new_v4()));
+            let config = ProxyConfig {
+                transport: TransportConfig {
+                    listen: "127.0.0.1:0".to_string(),
+                    upstream: upstream.to_string(),
+                    ..Default::default()
+                },
+                mpl: MplConfig {
+                    registry: "../../registry".to_string(),
+                    ..Default::default()
+                },
+                observability: ObservabilityConfig {
+                    metrics_port: None,
+                    ..Default::default()
+                },
+                carveout: Some(config(verdict)),
+                ..Default::default()
+            };
+            let state = Arc::new(
+                ProxyState::with_options(config, Some(data_dir.to_str().unwrap()), false)
+                    .await
+                    .unwrap(),
+            );
+            let app = Router::new()
+                .route("/*path", axum::routing::any(handlers::proxy_handler))
+                .with_state(state);
+            Self {
+                addr: serve(app).await,
+                hits,
+            }
+        }
+
+        async fn post(&self, body: &Value) -> Value {
+            let resp = reqwest::Client::new()
+                .post(format!("http://{}/mcp", self.addr))
+                .json(body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), 200);
+            resp.json().await.unwrap()
+        }
+
+        fn hits(&self) -> u32 {
+            self.hits.load(Ordering::SeqCst)
+        }
+    }
+
+    fn envelope(payload: Value) -> Value {
+        json!({"stype": "mcp.tools.call.v1", "payload": payload})
+    }
+
+    fn other_call() -> Value {
+        json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+            "params": {"name": "read_ledger", "arguments": {}}})
+    }
+
+    fn block_reason(resp: &Value) -> &Value {
+        assert_eq!(resp["result"]["isError"], json!(true), "{resp}");
+        &resp["result"]["_meta"]["carveout"]["reason"]
+    }
+
+    #[tokio::test]
+    async fn enveloped_batch_with_a_gated_call_is_refused_whole() {
+        let proxy = Proxy::start("compliant").await;
+        let batch = json!([other_call(), tool_call(json!({"customer_kind": "retail"}))]);
+        for body in [
+            batch.clone(),
+            envelope(batch.clone()),
+            envelope(json!([envelope(tool_call(json!({})))])),
+            envelope(envelope(batch)),
+        ] {
+            let resp = proxy.post(&body).await;
+            assert_eq!(block_reason(&resp), "BATCH_NOT_GATED", "{body}");
+        }
+        assert_eq!(proxy.hits(), 0);
+    }
+
+    #[tokio::test]
+    async fn batch_of_ungated_calls_passes_bare_or_enveloped() {
+        let proxy = Proxy::start("compliant").await;
+        let batch = json!([other_call(), {"jsonrpc": "2.0", "id": 9, "method": "tools/list"}]);
+        proxy.post(&batch).await;
+        proxy.post(&envelope(batch)).await;
+        assert_eq!(proxy.hits(), 2);
+    }
+
+    #[tokio::test]
+    async fn nested_envelope_tool_call_is_gated() {
+        let proxy = Proxy::start("violation").await;
+        let body = envelope(envelope(tool_call(json!({"customer_kind": "retail"}))));
+        let resp = proxy.post(&body).await;
+        assert_eq!(resp["result"]["isError"], json!(true), "{resp}");
+        assert_eq!(resp["result"]["_meta"]["carveout"]["verdict"], "violation");
+        assert_eq!(proxy.hits(), 0);
+    }
+
+    #[tokio::test]
+    async fn unreadable_batches_are_refused_bare_or_enveloped() {
+        let proxy = Proxy::start("compliant").await;
+        for batch in [json!([]), json!([other_call(), 5]), json!([[other_call()]])] {
+            for body in [batch.clone(), envelope(batch)] {
+                let resp = proxy.post(&body).await;
+                assert_eq!(block_reason(&resp), "UNREADABLE_BATCH", "{body}");
+            }
+        }
+        assert_eq!(proxy.hits(), 0);
+    }
+}

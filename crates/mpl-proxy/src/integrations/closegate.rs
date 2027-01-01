@@ -184,6 +184,7 @@ pub mod local_reason {
     pub const NO_TOOL_NAME: &str = "NO_TOOL_NAME";
     pub const BAD_ARGUMENTS: &str = "BAD_ARGUMENTS";
     pub const BATCH_NOT_GATED: &str = "BATCH_NOT_GATED";
+    pub const UNREADABLE_BATCH: &str = "UNREADABLE_BATCH";
 }
 
 /// Result of gating one request.
@@ -271,6 +272,13 @@ impl ClosegateGate {
     pub async fn check(&self, headers: &HeaderMap, payload: &Value) -> GateStep {
         match find_tool_call(payload) {
             Found::Nothing => GateStep::NotGated,
+            Found::Unreadable(what) => self.refuse_batch(
+                local_reason::UNREADABLE_BATCH,
+                format!(
+                    "mpl closegate gate: {what} is not forwarded (fail closed). Send each \
+                     tools/call as a JSON object."
+                ),
+            ),
             Found::Batch(names) => {
                 // A batch is gated only if one of its calls would be; then it is refused whole.
                 if !names.iter().any(|n| match n {
@@ -279,24 +287,31 @@ impl ClosegateGate {
                 }) {
                     return GateStep::NotGated;
                 }
-                let decision =
-                    self.local("(batch)".to_string(), None, local_reason::BATCH_NOT_GATED);
-                let message = "mpl closegate gate: a JSON-RPC batch that contains a gated \
-                    tools/call is not forwarded (fail closed). Send each tools/call on its own.";
-                warn!("{message}");
-                let body = json!({
-                    "jsonrpc": "2.0",
-                    "id": Value::Null,
-                    "error": {
-                        "code": -32600,
-                        "message": message,
-                        "data": {"closegate": decision},
-                    },
-                });
-                GateStep::Block(decision, json_response(&body))
+                self.refuse_batch(
+                    local_reason::BATCH_NOT_GATED,
+                    "mpl closegate gate: a JSON-RPC batch that contains a gated tools/call is \
+                     not forwarded (fail closed). Send each tools/call on its own."
+                        .to_string(),
+                )
             }
             Found::Call(call) => self.check_call(headers, call).await,
         }
+    }
+
+    /// Refuse a whole batch (or a body that cannot be read as one).
+    fn refuse_batch(&self, reason: &str, message: String) -> GateStep {
+        let decision = self.local("(batch)".to_string(), None, reason);
+        warn!("{message}");
+        let body = json!({
+            "jsonrpc": "2.0",
+            "id": Value::Null,
+            "error": {
+                "code": -32600,
+                "message": message,
+                "data": {"closegate": decision},
+            },
+        });
+        GateStep::Block(decision, json_response(&body))
     }
 
     async fn check_call(&self, headers: &HeaderMap, call: ToolCallRef<'_>) -> GateStep {
@@ -591,14 +606,66 @@ pub(crate) enum Found<'a> {
     Call(ToolCallRef<'a>),
     /// Tool names of every `tools/call` in a batch (`None` when a call has no name).
     Batch(Vec<Option<&'a str>>),
+    /// A batch whose shape cannot be read (see [`Rpc::Unreadable`]); refused.
+    Unreadable(&'static str),
 }
 
-/// The JSON-RPC message itself, or the payload of an MPL envelope that wraps one.
+/// What a request body carries once any MPL envelopes around it are removed.
+pub(crate) enum Rpc<'a> {
+    /// One message, or a body that is not JSON-RPC at all.
+    Single(&'a Value),
+    /// A JSON-RPC batch: every item, each with its own envelope removed.
+    Batch(Vec<&'a Value>),
+    /// A batch whose calls cannot be told apart: empty, or holding an item
+    /// that is not a JSON object. Every gate refuses it (fail closed).
+    Unreadable(&'static str),
+}
+
+/// Whether an array is a JSON-RPC batch rather than a plain data list: it is
+/// empty (an invalid batch) or at least one item is a JSON-RPC message.
+fn is_batch(items: &[Value]) -> bool {
+    items.is_empty()
+        || items.iter().any(|item| match message_of(item) {
+            Value::Array(inner) => is_batch(inner),
+            m => m.get("method").is_some() || m.get("jsonrpc").is_some(),
+        })
+}
+
+/// The JSON-RPC message itself, or what an MPL envelope wraps: a message, a
+/// batch, or another envelope that wraps one of those.
 pub(crate) fn message_of(value: &Value) -> &Value {
-    match value.get("payload") {
-        Some(inner) if value.get("method").is_none() && inner.get("method").is_some() => inner,
-        _ => value,
+    if value.get("method").is_none() {
+        if let Some(inner) = value.get("payload") {
+            let message = message_of(inner);
+            let wraps = match message {
+                Value::Array(items) => is_batch(items),
+                m => m.get("method").is_some(),
+            };
+            if wraps {
+                return message;
+            }
+        }
     }
+    value
+}
+
+/// Classify a parsed request body. A bare JSON array is always read as a batch.
+pub(crate) fn rpc_of(payload: &Value) -> Rpc<'_> {
+    let Value::Array(items) = message_of(payload) else {
+        return Rpc::Single(message_of(payload));
+    };
+    if items.is_empty() {
+        return Rpc::Unreadable("an empty JSON-RPC batch");
+    }
+    let mut messages = Vec::with_capacity(items.len());
+    for item in items {
+        let message = message_of(item);
+        if !message.is_object() {
+            return Rpc::Unreadable("a JSON-RPC batch with an item that is not a JSON object");
+        }
+        messages.push(message);
+    }
+    Rpc::Batch(messages)
 }
 
 fn as_tool_call(value: &Value) -> Option<ToolCallRef<'_>> {
@@ -614,29 +681,26 @@ fn as_tool_call(value: &Value) -> Option<ToolCallRef<'_>> {
     })
 }
 
+/// Every `tools/call` in a request: bare or enveloped, single or batched.
 pub(crate) fn find_tool_call(payload: &Value) -> Found<'_> {
-    let batch = match payload {
-        Value::Array(items) => Some(items),
-        other => match message_of(other) {
-            Value::Array(items) => Some(items),
-            _ => None,
+    match rpc_of(payload) {
+        Rpc::Unreadable(what) => Found::Unreadable(what),
+        Rpc::Batch(items) => {
+            let names: Vec<Option<&str>> = items
+                .into_iter()
+                .filter_map(as_tool_call)
+                .map(|c| c.name)
+                .collect();
+            if names.is_empty() {
+                Found::Nothing
+            } else {
+                Found::Batch(names)
+            }
+        }
+        Rpc::Single(message) => match as_tool_call(message) {
+            Some(call) => Found::Call(call),
+            None => Found::Nothing,
         },
-    };
-    if let Some(items) = batch {
-        let names: Vec<Option<&str>> = items
-            .iter()
-            .filter_map(as_tool_call)
-            .map(|c| c.name)
-            .collect();
-        return if names.is_empty() {
-            Found::Nothing
-        } else {
-            Found::Batch(names)
-        };
-    }
-    match as_tool_call(payload) {
-        Some(call) => Found::Call(call),
-        None => Found::Nothing,
     }
 }
 
@@ -805,9 +869,37 @@ mod tests {
             _ => panic!("expected a batch"),
         }
 
+        let enveloped_batch = json!({"stype": "x", "payload": batch});
+        match find_tool_call(&enveloped_batch) {
+            Found::Batch(names) => assert_eq!(names, vec![Some("post_journal")]),
+            _ => panic!("expected a batch inside the envelope"),
+        }
+        let nested = json!({"stype": "x", "payload": {"stype": "y", "payload": direct}});
+        assert!(matches!(find_tool_call(&nested), Found::Call(_)));
+
         let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
         assert!(matches!(find_tool_call(&list), Found::Nothing));
         assert!(matches!(find_tool_call(&Value::Null), Found::Nothing));
+    }
+
+    #[test]
+    fn unreadable_batches_are_told_apart_from_data_lists() {
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "post_journal"}});
+        for batch in [json!([]), json!([call.clone(), 5]), json!([[call.clone()]])] {
+            let enveloped = json!({"stype": "x", "payload": batch.clone()});
+            assert!(matches!(find_tool_call(&batch), Found::Unreadable(_)));
+            assert!(matches!(find_tool_call(&enveloped), Found::Unreadable(_)));
+        }
+        // An envelope whose payload is a plain list of data is not a batch.
+        for data in [
+            json!([1, 2, 3]),
+            json!([{"account": "1030"}]),
+            json!([[1, 2]]),
+        ] {
+            let enveloped = json!({"stype": "x", "payload": data});
+            assert!(matches!(find_tool_call(&enveloped), Found::Nothing));
+        }
     }
 
     #[test]
