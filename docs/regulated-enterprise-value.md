@@ -7,6 +7,8 @@ This document addresses the critical question: **How does MPL MVP (Schema Fideli
 **What MVP provides:** Audit trails, schema validation, business rule enforcement (assertions), semantic hashes, provenance.
 **What MVP defers to Phase 2:** Full policy engine, consent management, automated redaction, regional restrictions.
 
+> **Implementation status:** This document is a value and regulatory-mapping discussion, not a certification or compliance determination. Some statements below describe intended value or desired controls and are not verified. See the [enterprise readiness checklist](enterprise-readiness.md) for the actual implementation status and evidence.
+
 ---
 
 ## The Real Compliance Bottleneck
