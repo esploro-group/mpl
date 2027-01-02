@@ -4,9 +4,7 @@ title: CLI Reference
 
 # CLI Reference
 
-Complete command reference for the `mpl` binary. The MPL CLI provides proxy management, schema operations, payload validation, QoM evaluation, and conformance testing.
-
----
+Command reference for the `mpl` binary. For the installed version, `mpl --help` and `mpl <command> --help` are authoritative.
 
 ## Installation
 
@@ -18,519 +16,288 @@ cargo install --git https://github.com/esploro-group/mpl mplx
 
 The binary is called `mpl`.
 
----
-
 ## Global Options
-
-These options are available on all commands:
 
 | Option | Description |
 |---|---|
-| `--verbose` | Enable verbose output (debug-level logging) |
-| `--quiet` | Suppress all non-essential output |
-| `--data-dir <path>` | Override the default data directory (default: `~/.mpl`) |
-
----
+| `-v, --verbose` | Enable verbose logging |
+| `--data-dir <DATA_DIR>` | Data directory (default: `~/.mpl`) |
+| `-h, --help` | Display help for the current command |
+| `-V, --version` | Display the version of the top-level CLI |
 
 ## Commands
 
 ### `mpl proxy`
 
-Start the MPL proxy server. The proxy sits between your application and the upstream MCP/A2A server, providing schema validation, QoM enforcement, and observability.
+Start the proxy using an upstream server URL.
 
 ```bash
-mpl proxy <upstream>
+mpl proxy http://localhost:8080
 ```
 
-#### Arguments
+| Argument / option | Default | Description |
+|---|---|---|
+| `<UPSTREAM>` | required | Upstream server URL |
+| `-l, --listen <LISTEN>` | `0.0.0.0:9443` | Listen address |
+| `-m, --mode <MODE>` | `development` | `development` (log violations) or `production` (enforce validation) |
+| `--learn` | enabled | Enable schema learning |
+| `--schemas <SCHEMAS>` | unset | Path to schemas directory |
+| `--metrics-port <METRICS_PORT>` | `9100` | Metrics port; 0 disables it |
+| `--ui` | enabled | Enable web UI |
+| `--ui-port <UI_PORT>` | `9080` | Web UI port |
+| `--proof-records <DIR>` | unset | Directory in which to write regulog proof records; off by default |
 
-| Argument | Description |
+Alias: `mpl p`.
+
+### `mpl schemas`
+
+Manage schema inference and approval. Run `mpl schemas --help` to list the subcommands.
+
+#### `mpl schemas generate`
+
+Generate schemas from recorded traffic in the data directory.
+
+| Option | Default |
 |---|---|
-| `<upstream>` | Address of the upstream MCP/A2A server (e.g., `localhost:8080`) |
+| `--min-samples <MIN_SAMPLES>` | `10` |
+| `-o, --output <OUTPUT>` | `./schemas` |
 
-#### Options
+```bash
+mpl schemas generate --min-samples 50 --output ./schemas
+```
 
-| Option | Default | Description |
-|---|---|---|
-| `--listen <addr>` | `0.0.0.0:9443` | Address and port for the proxy to listen on |
-| `--mode <mode>` | `transparent` | Proxy enforcement mode: `transparent`, `development`, or `production` |
-| `--learn` | `false` | Enable schema learning from observed traffic |
-| `--schemas <path>` | `./schemas` | Path to the schema directory |
-| `--metrics-port <port>` | `9100` | Port for the Prometheus metrics endpoint |
-| `--config <path>` | `./mpl-config.yaml` | Path to the configuration file |
+#### `mpl schemas list`
 
-#### Modes
+List schemas. Status values are `active`, `pending`, and `all`; omitting the filter includes all statuses.
 
-| Mode | Behavior |
+| Option | Default |
 |---|---|
-| `transparent` | Pass-through with logging only; no blocking |
-| `development` | Validate and warn on violations; log detailed diagnostics |
-| `production` | Enforce all schemas and policies; reject invalid payloads |
-
-#### Examples
-
-Start the proxy in transparent mode with default settings:
-
-```bash
-mpl proxy localhost:8080
-```
-
-Start in production mode with a custom listen address:
-
-```bash
-mpl proxy localhost:8080 \
-  --listen 0.0.0.0:9443 \
-  --mode production \
-  --schemas ./registry/schemas
-```
-
-Start with schema learning enabled:
-
-```bash
-mpl proxy localhost:8080 \
-  --learn \
-  --mode development
-```
-
-Start with a specific config file:
-
-```bash
-mpl proxy localhost:8080 --config /etc/mpl/mpl-config.yaml
-```
-
----
-
-### `mpl schemas generate`
-
-Generate JSON schemas from observed traffic. Requires that the proxy has been running with `--learn` enabled and has collected sufficient samples.
-
-```bash
-mpl schemas generate
-```
-
-#### Options
-
-| Option | Default | Description |
-|---|---|---|
-| `--min-samples <n>` | `10` | Minimum number of observed samples required to generate a schema |
-| `--output <path>` | `./schemas` | Output directory for generated schema files |
-
-#### Examples
-
-Generate schemas with default settings:
-
-```bash
-mpl schemas generate
-```
-
-Generate schemas requiring at least 50 samples per SType:
-
-```bash
-mpl schemas generate --min-samples 50 --output ./registry/schemas
-```
-
----
-
-### `mpl schemas list`
-
-List all known schemas in the registry.
-
-```bash
-mpl schemas list
-```
-
-#### Options
-
-| Option | Default | Description |
-|---|---|---|
-| `--status <status>` | `all` | Filter by status: `pending`, `approved`, or `all` |
-
-#### Examples
-
-List all schemas:
-
-```bash
-mpl schemas list
-```
-
-```
-SType                    Status      Version   Samples
-─────────────────────────────────────────────────────
-mcp.tool.search          approved    1.2.0     847
-mcp.tool.calculate       approved    1.0.0     312
-mcp.resource.file        pending     -         28
-a2a.task.summarize       pending     -         15
-```
-
-List only pending schemas:
+| `--status <STATUS>` | unset |
+| `-p, --path <PATH>` | `./schemas` |
 
 ```bash
 mpl schemas list --status pending
 ```
 
----
+#### `mpl schemas approve`
 
-### `mpl schemas approve`
+Approve a pending SType, or all pending schemas.
 
-Approve a pending schema, promoting it to active enforcement.
-
-```bash
-mpl schemas approve <stype>
-```
-
-#### Arguments
-
-| Argument | Description |
+| Argument / option | Default |
 |---|---|
-| `<stype>` | The SType identifier to approve (e.g., `mcp.tool.search`) |
-
-#### Options
-
-| Option | Description |
-|---|---|
-| `--all` | Approve all pending schemas at once |
-
-#### Examples
-
-Approve a single schema:
+| `[STYPE]` | optional |
+| `--all` | unset |
+| `-p, --path <PATH>` | `./schemas` |
 
 ```bash
-mpl schemas approve mcp.tool.search
-```
-
-Approve all pending schemas:
-
-```bash
+mpl schemas approve org.example.Record.v1
 mpl schemas approve --all
 ```
 
----
+#### `mpl schemas show`
 
-### `mpl schemas show`
+Display a schema and its details.
 
-Display detailed information about a specific schema, including its JSON Schema definition and metadata.
-
-```bash
-mpl schemas show <stype>
-```
-
-#### Arguments
-
-| Argument | Description |
+| Argument / option | Default |
 |---|---|
-| `<stype>` | The SType identifier to display |
-
-#### Examples
-
-```bash
-mpl schemas show mcp.tool.search
-```
-
-```
-SType: mcp.tool.search
-Status: approved
-Version: 1.2.0
-Samples: 847
-Hash: sha256:a1b2c3d4...
-
-Schema:
-{
-  "type": "object",
-  "properties": {
-    "query": { "type": "string", "minLength": 1 },
-    "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
-    "filters": {
-      "type": "object",
-      "properties": {
-        "date_range": { "type": "string" }
-      }
-    }
-  },
-  "required": ["query"]
-}
-```
-
----
-
-### `mpl schemas export`
-
-Export all approved schemas to a portable registry format suitable for distribution or version control.
+| `<STYPE>` | required |
+| `-p, --path <PATH>` | `./schemas` |
 
 ```bash
-mpl schemas export
+mpl schemas show org.example.Record.v1
 ```
 
-#### Examples
+#### `mpl schemas export`
 
-```bash
-mpl schemas export > registry-export.json
-```
+Export schemas to a registry directory.
 
----
-
-### `mpl validate`
-
-Validate a JSON payload against a registered SType schema.
-
-```bash
-mpl validate <payload>
-```
-
-#### Arguments
-
-| Argument | Description |
+| Option | Default |
 |---|---|
-| `<payload>` | JSON payload string or path to a JSON file (prefix with `@` for file paths) |
+| `-o, --output <OUTPUT>` | `./registry` |
+| `-p, --path <PATH>` | `./schemas` |
+| `-m, --mode <MODE>` | `delta` |
 
-#### Options
-
-| Option | Required | Description |
-|---|---|---|
-| `--stype <stype>` | Yes | The SType to validate against |
-| `--registry <path>` | No | Path to the schema registry (default: `./registry`) |
-
-#### Examples
-
-Validate an inline JSON payload:
+Export modes: `new`, `delta`, `full`, and `bump`.
 
 ```bash
-mpl validate '{"query": "hello", "limit": 10}' --stype mcp.tool.search
+mpl schemas export --output ./registry --mode delta
 ```
 
-```
-Validation: PASSED
-SType: mcp.tool.search
-Schema version: 1.2.0
-```
+### `mpl ui`
 
-Validate from a file:
+Launch the web dashboard.
 
-```bash
-mpl validate @payload.json --stype mcp.tool.search --registry ./my-registry
-```
-
-Validation failure example:
-
-```bash
-mpl validate '{"limit": -5}' --stype mcp.tool.search
-```
-
-```
-Validation: FAILED
-SType: mcp.tool.search
-Errors:
-  - $.query: required property missing
-  - $.limit: value -5 is less than minimum 1
-```
-
----
-
-### `mpl hash`
-
-Compute the semantic hash of a JSON payload. Semantic hashing normalizes the payload structure before hashing, ensuring equivalent payloads produce identical hashes regardless of key ordering.
-
-```bash
-mpl hash <payload>
-```
-
-#### Arguments
-
-| Argument | Description |
+| Option | Default |
 |---|---|
-| `<payload>` | JSON payload string or path to a JSON file (prefix with `@`) |
-
-#### Examples
-
-```bash
-mpl hash '{"query": "hello", "limit": 10}'
-```
-
-```
-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-```
-
-Hash from a file:
+| `-p, --port <PORT>` | `9080` |
+| `--open` | enabled (open a browser automatically) |
 
 ```bash
-mpl hash @request.json
+mpl ui --port 9080
 ```
 
----
-
-### `mpl qom evaluate`
-
-Evaluate Quality of Message (QoM) metrics for a given payload against a QoM profile.
-
-```bash
-mpl qom evaluate
-```
-
-#### Options
-
-| Option | Description |
-|---|---|
-| `--profile <name>` | QoM profile to evaluate against (e.g., `qom-basic`, `qom-strict`) |
-| `--payload <json>` | JSON payload to evaluate |
-
-#### Examples
-
-Evaluate with the basic profile:
-
-```bash
-mpl qom evaluate --profile qom-basic --payload '{"query": "summarize this document", "context": "..."}'
-```
-
-```
-QoM Evaluation Results
-──────────────────────
-Profile: qom-basic
-Overall Score: 0.87
-
-Dimensions:
-  completeness:    0.92  PASS
-  consistency:     0.85  PASS
-  specificity:     0.84  PASS
-  schema_conform:  1.00  PASS
-
-Verdict: PASS (threshold: 0.80)
-```
-
-Evaluate with a strict profile:
-
-```bash
-mpl qom evaluate --profile qom-strict --payload @message.json
-```
-
----
+Alias: `mpl dashboard`.
 
 ### `mpl init`
 
-Initialize a new registry namespace with the default directory structure and configuration files.
+Initialize a registry namespace and directory structure.
+
+| Argument / option | Default |
+|---|---|
+| `<NAMESPACE>` | required |
+| `-o, --output <OUTPUT>` | `.` |
 
 ```bash
-mpl init <namespace>
+mpl init org.example --output ./example-registry
 ```
 
-#### Arguments
+### `mpl add-stype`
+
+Add a semantic type from an existing JSON schema. Use a registry working directory where you intend to create these files.
+
+| Argument / option | Description |
+|---|---|
+| `<STYPE>` | SType identifier |
+| `<SCHEMA>` | Path to the JSON schema file |
+| `--examples <EXAMPLES>` | Optional example file paths |
+
+```bash
+mpl add-stype org.example.Record.v1 schema.json --examples example.json
+```
+
+### `mpl add-tool`
+
+Add a tool descriptor to the registry working directory.
+
+| Argument / option | Description |
+|---|---|
+| `<TOOL_ID>` | Tool identifier |
+| `--args-stype <ARGS_STYPE>` | Arguments SType |
+| `--returns-stype <RETURNS_STYPE>` | Return SType |
+| `--profile <PROFILE>` | Optional QoM profile |
+| `--policy <POLICY>` | Optional policy reference |
+
+```bash
+mpl add-tool example.read.v1 --args-stype org.example.Query.v1 --returns-stype org.example.Record.v1
+```
+
+### `mpl add-profile`
+
+Add a QoM profile from a JSON file to the registry working directory.
 
 | Argument | Description |
 |---|---|
-| `<namespace>` | Namespace identifier (e.g., `my-org.my-project`) |
-
-#### Examples
+| `<NAME>` | Profile name |
+| `<PROFILE>` | Path to the profile JSON file |
 
 ```bash
-mpl init my-org.my-project
+mpl add-profile example-profile profile.json
 ```
 
-```
-Initialized MPL registry namespace: my-org.my-project
-Created:
-  ./registry/my-org.my-project/
-  ./registry/my-org.my-project/schemas/
-  ./registry/my-org.my-project/profiles/
-  ./registry/my-org.my-project/policies/
-  ./registry/my-org.my-project/manifest.yaml
+### `mpl lint`
+
+Lint a registry directory.
+
+| Argument | Default |
+|---|---|
+| `[PATH]` | `.` |
+
+```bash
+mpl lint ./registry
 ```
 
----
+### `mpl validate`
+
+Validate a JSON payload against a semantic type. Pass JSON directly or use a plain file path (no prefix).
+
+| Argument / option | Default |
+|---|---|
+| `<PAYLOAD>` | required |
+| `--stype <STYPE>` | required |
+| `--schema <SCHEMA>` | unset; schema is looked up in the registry |
+| `-r, --registry <REGISTRY>` | `./registry` |
+
+```bash
+mpl validate payload.json --stype org.example.Record.v1 --schema schema.json
+```
+
+### `mpl hash`
+
+Compute the semantic hash of a JSON payload. Pass a JSON string or plain file path.
+
+| Argument | Description |
+|---|---|
+| `<PAYLOAD>` | JSON string or path to a JSON file |
+
+```bash
+mpl hash '{"name": "example", "count": 1}'
+```
+
+### `mpl qom`
+
+Work with QoM profiles. Run `mpl qom --help` for the subcommands.
+
+#### `mpl qom evaluate`
+
+Evaluate a request using a QoM profile. The current implementation uses illustrative schema-fidelity and instruction-compliance metrics; it does not independently validate the input or response against a schema.
+
+| Option | Default |
+|---|---|
+| `--profile <PROFILE>` | required; a name or path |
+| `--payload <PAYLOAD>` | required; JSON or plain file path |
+| `--response <RESPONSE>` | optional; accepted, but not evaluated in the current implementation |
+| `-r, --registry <REGISTRY>` | `./registry` |
+
+```bash
+mpl qom evaluate --profile qom-basic --payload request.json
+```
+
+### `mpl verify-record`
+
+Check a regulog proof record against its stored hash.
+
+| Argument / option | Description |
+|---|---|
+| `<FILE>` | Proof-record JSON file |
+| `--json` | Print the result as JSON |
+
+```bash
+mpl verify-record record.json --json
+```
 
 ### `mpl conformance`
 
-Run conformance tests to verify that schemas, profiles, and policies are correctly configured and that the proxy behaves as expected.
+Run conformance tests on the registry.
 
-```bash
-mpl conformance
-```
-
-#### Options
-
-| Option | Description |
+| Option | Default |
 |---|---|
-| `--registry <path>` | Path to the registry to test (default: `./registry`) |
-| `--filter <pattern>` | Filter tests by glob pattern |
-
-#### Examples
-
-Run all conformance tests:
+| `-r, --registry <REGISTRY>` | `./registry` |
+| `--filter <FILTER>` | unset (filter STypes by pattern) |
 
 ```bash
-mpl conformance
+mpl conformance --registry ./registry --filter org.example
 ```
 
-```
-Running conformance tests...
+### `mpl help`
 
-  ✓ Schema validation: mcp.tool.search (12 cases)
-  ✓ Schema validation: mcp.tool.calculate (8 cases)
-  ✓ QoM profile: qom-basic (5 cases)
-  ✓ QoM profile: qom-strict (5 cases)
-  ✓ Policy: rate-limit (3 cases)
-  ✓ Policy: content-filter (4 cases)
-
-Results: 37/37 passed
-```
-
-Run only schema-related tests:
+Print help for the top-level command or a subcommand.
 
 ```bash
-mpl conformance --filter "schema.*"
+mpl help schemas generate
 ```
-
-Run tests against a specific registry:
-
-```bash
-mpl conformance --registry ./staging-registry --filter "mcp.tool.*"
-```
-
----
 
 ## Exit Codes
 
-| Code | Meaning |
-|---|---|
-| `0` | Success |
-| `1` | General error |
-| `2` | Validation failure |
-| `3` | Configuration error |
-| `4` | Connection error (upstream unreachable) |
-| `5` | Schema not found |
+The top-level CLI returns 0 on success, 1 for a command error, and 2 for a command-line parsing error. The record verifier additionally returns:
 
----
+| Code | `mpl verify-record` result |
+|---|---|
+| 0 | Record matches its stored hash, or has no hash (cannot be checked for edits) |
+| 1 | Record does not match its stored hash |
+| 2 | Input cannot be read or is not a JSON object |
+
+The CLI does not define distinct exit codes for configuration, connection, or missing-schema errors.
 
 ## Environment Variables
 
-The CLI respects the following environment variables:
-
-| Variable | Description |
-|---|---|
-| `MPL_DATA_DIR` | Override the default data directory |
-| `MPL_CONFIG` | Path to the config file |
-| `MPL_UPSTREAM` | Default upstream address |
-| `MPL_MODE` | Default proxy mode |
-| `MPL_LOG_LEVEL` | Log verbosity (`debug`, `info`, `warn`, `error`) |
-| `MPL_METRICS_PORT` | Metrics endpoint port |
-
----
-
-## Shell Completions
-
-Generate shell completion scripts:
-
-=== "Bash"
-
-    ```bash
-    mpl completion bash > /etc/bash_completion.d/mpl
-    ```
-
-=== "Zsh"
-
-    ```bash
-    mpl completion zsh > "${fpath[1]}/_mpl"
-    ```
-
-=== "Fish"
-
-    ```bash
-    mpl completion fish > ~/.config/fish/completions/mpl.fish
-    ```
+No MPL-specific environment variable overrides are declared for these CLI arguments. Use the documented command-line options to configure the CLI.
