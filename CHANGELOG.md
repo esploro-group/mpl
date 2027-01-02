@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mpl_qom_audit_write_failures_total` Prometheus counter ([#23](https://github.com/esploro-group/mpl/issues/23)).
 
 ### Changed
+- Revised the security and regulatory guides to link controls to source, identify planned work, and map regulatory reviews to the records MPL produces (#74).
 - **Integration tests run against the current MCP and A2A Rust SDKs, and `.cargo/audit.toml`
   suppresses nothing.** The MCP tests were pinned to rmcp 0.8 and the A2A tests to a2a-rs 0.1;
   they now run against rmcp 3.17.1 and a2a-rs 0.13 with their assertions unchanged. 0.13 has no
