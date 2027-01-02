@@ -74,7 +74,7 @@ jobs:
 
       - name: Run Python tests
         working-directory: python
-        run: uv run python -m pytest mpl_sdk/tests/ -v
+        run: uv run python -m pytest mpl_sdk/tests/ ../docs/tests/ -v
 
   # TypeScript SDK: type-check, test and build (no lint, see below)
   typescript-tests:
