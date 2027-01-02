@@ -4,6 +4,8 @@ This document outlines the security model, threat considerations, and defensive 
 
 **Critical addition:** See `docs/adversarial-robustness.md` for detailed analysis of how MPL defends against adversarial attacks on AI agents (prompt injection, jailbreaking, data exfiltration, etc.). This is essential reading for security teams evaluating MPL for production deployment.
 
+> **Implementation status:** This document describes the security model and, in some sections, planned or aspirational controls. For the verified status of each capability, evidence links, and open gaps, see the [enterprise readiness checklist](enterprise-readiness.md). Nothing in this document is a certification or regulatory compliance statement.
+
 ## 1. Security Principles
 
 - **Defense in depth:** MPL security works alongside TLS, authentication, and authorization layers provided by underlying transports (MCP/A2A/HTTP).
